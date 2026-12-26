@@ -1,0 +1,10 @@
+runtime/
+__pycache__/
+*.pyc
+config.json
+config.json.tmp
+dist/
+build/
+.pytest_cache/
+.venv/
+venv/
