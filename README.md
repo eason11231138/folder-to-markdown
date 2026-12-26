@@ -1,12 +1,14 @@
 # folder-to-markdown
 
+![Tests](https://github.com/eason11231138/folder-to-markdown/actions/workflows/tests.yml/badge.svg)
+
 Turn a folder's structure into Markdown, and view it as a diagram.
 
 把資料夾的結構轉成 Markdown，並用樹狀圖或方塊圖顯示。
 
 ## Download
 
-Windows: download `folder-to-markdown-v1.3-windows.zip` from the [Releases](https://github.com/eason11231138/folder-to-markdown/releases) page, unzip it, and run `folder-to-markdown.exe`. Python is not required.
+Windows: download `folder-to-markdown-v1.3.1-windows.zip` from the [Releases](https://github.com/eason11231138/folder-to-markdown/releases) page, unzip it, and run `folder-to-markdown.exe`. Python is not required.
 
 Windows SmartScreen may warn that the app is unsigned. Click **More info**, then **Run anyway**.
 
@@ -14,7 +16,7 @@ You can also run the app from source; see [Run on Windows](#run-on-windows).
 
 ## 下載
 
-Windows：到 [Releases](https://github.com/eason11231138/folder-to-markdown/releases) 下載 `folder-to-markdown-v1.3-windows.zip`，解壓縮後執行 `folder-to-markdown.exe`，不必另外安裝 Python。
+Windows：到 [Releases](https://github.com/eason11231138/folder-to-markdown/releases) 下載 `folder-to-markdown-v1.3.1-windows.zip`，解壓縮後執行 `folder-to-markdown.exe`，不必另外安裝 Python。
 
 Windows SmartScreen 可能提示這是未簽署的程式。請按「其他資訊」，再按「仍要執行」。
 
@@ -29,6 +31,7 @@ Windows SmartScreen 可能提示這是未簽署的程式。請按「其他資訊
 - Read-only: the scanned folder is never modified.
 - Two display modes: **Folders only** (default) or **Folders and files**.
 - Options: show file sizes (files mode only), maximum depth (default 3, 0 = unlimited), and an exclude list with wildcards (`*`, `?`). Defaults: `.git`, `__pycache__`, `node_modules`, `.DS_Store`, `Thumbs.db`, `desktop.ini`.
+- Folder sizes use one rule everywhere (statistics, JSON, treemap, tooltips, and the status bar): only files that pass the active exclude list and filters are counted. Maximum depth limits how many levels are listed; it does not change those totals.
 - **Markdown** tab: a tree drawn with box-drawing characters inside a fenced code block, optionally followed by a Mermaid diagram (`graph LR` or `mindmap`). Save as `.md` (default name `<folder>_structure.md`) or copy to the clipboard.
 - **Diagram** tab:
   - **Tree diagram**: left-to-right node-link diagram. Click a folder to collapse or expand it, scroll to zoom, drag to pan. Export as PNG or SVG.
@@ -51,6 +54,14 @@ Treemap with the Distinct palette (light appearance):
 
 See [CHANGELOG.md](CHANGELOG.md) for version history.
 
+## What's new in v1.3.1
+
+- Invalid `.gitignore` patterns are skipped and no longer crash the scan.
+- A damaged or wrong-typed `config.json` falls back to defaults one key at a time and no longer stops startup.
+- The display-mode buttons size to their labels, so Japanese and Spanish text is fully visible.
+- Folder sizes follow the active excludes and filters in every view.
+- JSON in **Folders only** mode keeps `file_count` as the number of files underneath and adds `files_hidden: true` on directories.
+
 ## What's new in v1.3
 
 - **Brighter color palettes.** Iron blue is now a vivid royal blue, Forest a fresh green, and Sunset goes from bright orange to golden. Distinct uses the original vivid Okabe–Ito colors. Depth shading is kept (level 1 is the most saturated, deeper levels are lighter). Morandi stays soft and is slightly brighter. Label contrast still meets WCAG AA.
@@ -69,7 +80,7 @@ See [CHANGELOG.md](CHANGELOG.md) for version history.
 ```json
 {
   "schema": "folder-to-markdown/1",
-  "generator": "folder-to-markdown 1.3",
+  "generator": "folder-to-markdown 1.3.1",
   "root": {
     "name": "project",
     "type": "directory",
@@ -84,7 +95,9 @@ See [CHANGELOG.md](CHANGELOG.md) for version history.
 }
 ```
 
-- `type` is `directory` or `file`. `size` is in bytes; for a folder it is the total size of the files inside (after filtering). `file_count` is the number of files inside a folder (0 for files). `children` is always present and empty for files and for folders not expanded because of the depth limit.
+- `type` is `directory` or `file`. `size` is in bytes; for a folder it is the total size of the files inside after the active exclude list and filters. `file_count` is the number of files underneath a folder after filtering (0 for files), including files omitted from `children` by the depth limit or by **Folders only** mode.
+- In **Folders only** mode, directory nodes include `"files_hidden": true` because file entries are left out of `children`. `file_count` still counts those files. In **Folders and files** mode the field is omitted.
+- `children` is always present and empty for files and for folders not expanded because of the depth limit.
 - `stats` is included only when **Show statistics** is on; `largest_files` only when **List the 10 largest files** is on.
 
 ![Treemap colored by file type, light appearance](docs/09_treemap_file_types_light.png)
@@ -167,9 +180,25 @@ QT_QPA_PLATFORM=offscreen pytest -q
 
 **Windows 執行方式**：可先從上方「下載」取得 Windows 執行檔。若從原始碼執行：先雙擊 `install.bat` 安裝 PySide6（只需一次），之後雙擊 `start.bat` 即可開啟。若無法啟動，可雙擊 `debug.bat` 查看錯誤訊息。若資料夾內有 `runtime\` 可攜式 Python，會優先使用它。
 
-**選項**：顯示模式（只列資料夾／資料夾＋檔案）、顯示檔案大小、最多往下幾層（預設 3，0 表示不限）、排除名稱（支援萬用字元）、附加 Mermaid 圖、語言（繁體中文／简体中文／English／日本語／Español，預設跟隨系統）、外觀（深色／淺色／跟隨系統）、匯出圖片背景（跟隨目前外觀／深色／淺色／透明）、配色（鐵灰藍／森林／暖陽／莫蘭迪／多彩高辨識，樹狀圖與方塊圖共用）。選項會儲存在程式旁的 `config.json`。Windows 執行檔會把設定存在 exe 旁邊；若該資料夾無法寫入，則改存到 `%APPDATA%\folder-to-markdown`。
+**選項**：顯示模式（只列資料夾／資料夾＋檔案）、顯示檔案大小、最多往下幾層（預設 3，0 表示不限）、排除名稱（支援萬用字元）、附加 Mermaid 圖、語言（繁體中文／简体中文／English／日本語／Español，預設跟隨系統）、外觀（深色／淺色／跟隨系統）、匯出圖片背景（跟隨目前外觀／深色／淺色／透明）、配色（鐵灰藍／森林／暖陽／莫蘭迪／多彩高辨識，樹狀圖與方塊圖共用）。選項會儲存在程式旁的 `config.json`。Windows 執行檔會把設定存在 exe 旁邊；若該資料夾無法寫入，則改存到 `%APPDATA%\folder-to-markdown`。若 `config.json` 損壞或某個欄位型別不正確，該欄位會改回預設值，程式仍可啟動。
+
+**大小計算**：統計、JSON、方塊圖、提示與狀態列使用同一規則，只計算通過目前排除名稱與篩選條件的檔案。最多往下幾層只限制列出的層數，不會改變這些合計。
 
 **輸出**：「另存」預設檔名為 `<資料夾名稱>_結構.md`（依介面語言，例如英文為 `<資料夾名稱>_structure.md`）；「複製到剪貼簿」可直接貼到其他地方。樹狀圖可匯出 PNG 與 SVG，方塊圖可匯出 PNG。v1.3 也可輸出純文字、JSON 或 HTML。
+
+### v1.3.1 更新
+
+- `.gitignore` 若含無效規則（例如錯誤的字元範圍），會略過該規則，不再讓掃描中斷。
+- `config.json` 若損壞或欄位型別錯誤，會逐項改回預設值，不再阻止啟動或重新整理。
+- 顯示模式按鈕會依文字調整大小，日文與西班牙文的「資料夾＋檔案」不再被裁切。
+- 資料夾大小在統計、JSON、方塊圖與狀態列使用相同規則，會套用目前的排除與篩選。
+- 「只列資料夾」模式的 JSON 仍以 `file_count` 表示底下通過篩選的檔案數，並在資料夾節點加上 `files_hidden: true`，表示 `children` 不含檔案。
+
+### JSON 格式（`folder-to-markdown/1`）
+
+- `type` 為 `directory` 或 `file`。`size` 單位為位元組；資料夾的大小是通過排除與篩選後，底下檔案的總和。`file_count` 是資料夾底下通過篩選的檔案數（檔案本身為 0），包含因深度限制或「只列資料夾」而未出現在 `children` 的檔案。
+- 「只列資料夾」模式時，資料夾節點會有 `"files_hidden": true`。「資料夾＋檔案」模式則省略此欄位。
+- `stats` 只在開啟「顯示統計」時出現；`largest_files` 只在開啟「列出最大的 10 個檔案」時出現。
 
 ### v1.3 更新
 

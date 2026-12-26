@@ -12,7 +12,7 @@ import threading
 from dataclasses import dataclass, field
 from typing import Callable, Iterable, Optional
 
-VERSION = "1.3"
+VERSION = "1.3.1"
 
 DEFAULT_CONFIG = {
     "mode": "folders",            # "folders" = 只列資料夾；"all" = 資料夾＋檔案
@@ -51,47 +51,94 @@ MODE_ALL = "all"
 
 
 # ---------------------------------------------------------------- config
-def load_config(path: str) -> dict:
+BOOL_KEYS = ("show_size", "mermaid") + TOGGLE_KEYS
+
+
+def _as_bool(value, default: bool) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str) and value.lower() in ("true", "false"):
+        return value.lower() == "true"
+    return default
+
+
+def _as_int(value, default: int, min_v: Optional[int] = None, max_v: Optional[int] = None) -> int:
+    if isinstance(value, bool) or value is None:
+        return default
+    if isinstance(value, float):
+        if not value.is_integer():
+            return default
+        n = int(value)
+    elif isinstance(value, int):
+        n = value
+    elif isinstance(value, str):
+        try:
+            n = int(value.strip())
+        except ValueError:
+            return default
+    else:
+        return default
+    if min_v is not None and n < min_v:
+        return default
+    if max_v is not None and n > max_v:
+        return default
+    return n
+
+
+def _as_window(value, default=None) -> list:
+    fallback = list(default if default is not None else DEFAULT_CONFIG["window"])
+    if not isinstance(value, (list, tuple)) or len(value) < 2:
+        return fallback
+    w = _as_int(value[0], -1, 400, 10000)
+    h = _as_int(value[1], -1, 300, 10000)
+    if w < 0 or h < 0:
+        return fallback
+    return [w, h]
+
+
+def _as_choice(value, allowed, default: str) -> str:
+    return value if value in allowed else default
+
+
+def sanitize_config(data) -> dict:
+    """Return a complete config. Each invalid key falls back to its default."""
     cfg = dict(DEFAULT_CONFIG)
     cfg["excludes"] = list(DEFAULT_CONFIG["excludes"])
-    try:
-        with open(path, "r", encoding="utf-8") as f:
-            data = json.load(f)
-    except (OSError, ValueError):
-        return cfg
+    cfg["window"] = list(DEFAULT_CONFIG["window"])
     if not isinstance(data, dict):
         return cfg
     for k, v in data.items():
         if k in DEFAULT_CONFIG:
             cfg[k] = v
-    if cfg["mode"] not in (MODE_FOLDERS, MODE_ALL):
-        cfg["mode"] = MODE_FOLDERS
-    try:
-        cfg["max_depth"] = max(0, int(cfg["max_depth"]))
-    except (TypeError, ValueError):
-        cfg["max_depth"] = 3
+    cfg["mode"] = _as_choice(cfg["mode"], (MODE_FOLDERS, MODE_ALL), MODE_FOLDERS)
+    cfg["max_depth"] = _as_int(cfg["max_depth"], DEFAULT_CONFIG["max_depth"], 0, 99)
     if not isinstance(cfg["excludes"], list):
         cfg["excludes"] = list(DEFAULT_CONFIG["excludes"])
-    cfg["excludes"] = [str(x) for x in cfg["excludes"] if str(x).strip()]
-    if cfg["mermaid_style"] not in ("graph", "mindmap"):
-        cfg["mermaid_style"] = "graph"
-    if cfg["image_view"] not in ("tree", "treemap"):
-        cfg["image_view"] = "tree"
-    if cfg["language"] not in LANGUAGES:
-        cfg["language"] = "system"
-    if cfg["theme"] not in THEMES:
-        cfg["theme"] = "system"
-    if cfg["export_bg"] not in EXPORT_BGS:
-        cfg["export_bg"] = "current"
-    if cfg["palette"] not in PALETTES:
-        cfg["palette"] = "iron"
-    for k in TOGGLE_KEYS:
-        cfg[k] = cfg[k] is True or (isinstance(cfg[k], str) and cfg[k].lower() == "true")
+    else:
+        cfg["excludes"] = [x.strip() for x in cfg["excludes"] if isinstance(x, str) and x.strip()]
+    cfg["mermaid_style"] = _as_choice(cfg["mermaid_style"], ("graph", "mindmap"), "graph")
+    cfg["mermaid_max_nodes"] = _as_int(cfg["mermaid_max_nodes"], DEFAULT_CONFIG["mermaid_max_nodes"], 1, 100000)
+    cfg["image_view"] = _as_choice(cfg["image_view"], ("tree", "treemap"), "tree")
+    cfg["window"] = _as_window(cfg["window"])
+    cfg["language"] = _as_choice(cfg["language"], LANGUAGES, "system")
+    cfg["theme"] = _as_choice(cfg["theme"], THEMES, "system")
+    cfg["export_bg"] = _as_choice(cfg["export_bg"], EXPORT_BGS, "current")
+    cfg["palette"] = _as_choice(cfg["palette"], PALETTES, "iron")
+    for k in BOOL_KEYS:
+        cfg[k] = _as_bool(cfg[k], DEFAULT_CONFIG[k])
     if not isinstance(cfg["extensions"], str):
-        cfg["extensions"] = ""
-    if cfg["output_format"] not in OUTPUT_FORMATS:
-        cfg["output_format"] = "markdown"
+        cfg["extensions"] = DEFAULT_CONFIG["extensions"]
+    cfg["output_format"] = _as_choice(cfg["output_format"], OUTPUT_FORMATS, "markdown")
     return cfg
+
+
+def load_config(path: str) -> dict:
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return sanitize_config({})
+    return sanitize_config(data)
 
 
 def save_config(path: str, cfg: dict) -> bool:
@@ -116,7 +163,7 @@ class Node:
     name: str
     path: str
     is_dir: bool
-    size: int = 0                 # 檔案：本身大小；資料夾：底下所有檔案總和（不受排除與深度影響）
+    size: int = 0                 # file: own size; folder: sum of files underneath (scan tree, unfiltered)
     children: list = field(default_factory=list)
     file_count: int = 0           # 資料夾底下所有檔案數
     dir_count: int = 0            # 資料夾底下所有子資料夾數
@@ -257,14 +304,15 @@ class Options:
 
     @classmethod
     def from_config(cls, cfg: dict) -> "Options":
-        return cls(mode=cfg.get("mode", MODE_FOLDERS), show_size=bool(cfg.get("show_size")),
-                   max_depth=int(cfg.get("max_depth", 3)), excludes=list(cfg.get("excludes", [])),
-                   mermaid=bool(cfg.get("mermaid")), mermaid_style=cfg.get("mermaid_style", "graph"),
-                   mermaid_max_nodes=int(cfg.get("mermaid_max_nodes", 150)),
-                   show_stats=bool(cfg.get("show_stats")), top_files=bool(cfg.get("top_files")),
-                   use_gitignore=bool(cfg.get("use_gitignore")), ext_filter=bool(cfg.get("ext_filter")),
-                   extensions=str(cfg.get("extensions", "")), hide_empty=bool(cfg.get("hide_empty")),
-                   color_by_type=bool(cfg.get("color_by_type")))
+        clean = sanitize_config(cfg if isinstance(cfg, dict) else {})
+        return cls(mode=clean["mode"], show_size=clean["show_size"],
+                   max_depth=clean["max_depth"], excludes=list(clean["excludes"]),
+                   mermaid=clean["mermaid"], mermaid_style=clean["mermaid_style"],
+                   mermaid_max_nodes=clean["mermaid_max_nodes"],
+                   show_stats=clean["show_stats"], top_files=clean["top_files"],
+                   use_gitignore=clean["use_gitignore"], ext_filter=clean["ext_filter"],
+                   extensions=clean["extensions"], hide_empty=clean["hide_empty"],
+                   color_by_type=clean["color_by_type"])
 
     def needs_v13_view(self) -> bool:
         """有任何會改變結構或統計的新篩選／統計開啟時，使用 v1.3 的檢視樹。"""
@@ -612,6 +660,6 @@ def not_cancelled_load_gitignore(root: Node) -> bool:
 
 
 def build_view_auto(root: Node, opt: Options):
-    """一律使用 v1.3 檢視樹（會附上統計欄位）；所有新選項關閉時，結構與大小和 v1.2 相同。"""
+    """Always build the v1.3 view tree (with statistics). Folder sizes follow the active excludes and filters."""
     import extra
     return extra.build_view_v13(root, opt)

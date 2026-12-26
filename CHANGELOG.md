@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.3.1 — 2026-12-26
+
+- Fixed a crash when **Apply .gitignore** was on and a `.gitignore` file contained an invalid pattern such as `[z-a]`. Invalid patterns are skipped and match nothing.
+- Invalid or wrong-typed `config.json` values (window geometry, `mermaid_max_nodes`, palette, language, and every other key) now fall back to the default for that key. A bad config no longer stops startup or refresh.
+- The display-mode segmented control sizes to its labels and stacks when needed, so Japanese and Spanish **Folders and files** text is no longer clipped at 1280×800.
+- Folder sizes now follow the same rule in statistics, JSON, the treemap, tooltips, and the status bar: only files that pass the active exclude list and filters are counted.
+- JSON in **Folders only** mode still reports `file_count` as the number of files underneath after filtering, and now sets `files_hidden: true` on directory nodes because file entries are omitted from `children`.
+- Application version is `1.3.1` (`--version`, window title). The release workflow reads CHANGELOG headings `## v1.3.1`, `## 1.3.1`, and `## [1.3.1]`, and still runs on `v*` tags.
+- README screenshots updated to the current interface. Added a GitHub Actions workflow that runs `pytest` on push and pull request.
+
 ## v1.3 — 2026-12-26
 
 - Interface accent color now follows the selected color palette: the selected display-mode segment, the primary Save button, checked checkboxes, focus borders, selection highlight, the selected tab underline, and scrollbar/spin-box hover. Dark appearance uses a bright accent with dark text; light appearance uses a deeper accent with white text (contrast at least 4.5:1).

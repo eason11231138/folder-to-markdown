@@ -5,9 +5,9 @@ from __future__ import annotations
 import os
 import threading
 
-from PySide6.QtCore import QObject, Qt, QThread, QTimer, Signal
+from PySide6.QtCore import QObject, QSize, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QGuiApplication
-from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QFileDialog,
+from PySide6.QtWidgets import (QAbstractItemView, QBoxLayout, QButtonGroup, QCheckBox, QComboBox, QFileDialog,
                                QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMainWindow,
                                QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QSpinBox, QStackedWidget, QTabWidget,
                                QVBoxLayout, QWidget)
@@ -50,25 +50,85 @@ class _ScanWorker(QObject):
         self.finished.emit(res, self.token)
 
 
+class SegmentBar(QFrame):
+    """Two-option control that sizes to its labels and stacks when they do not fit."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("Segment")
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self._lay = QBoxLayout(QBoxLayout.Direction.LeftToRight, self)
+        self._lay.setContentsMargins(3, 3, 3, 3)
+        self._lay.setSpacing(2)
+        self.group = QButtonGroup(self)
+        self.group.setExclusive(True)
+        self.buttons = []
+        for i in range(2):
+            b = QPushButton("")
+            b.setProperty("seg", "true")
+            b.setCheckable(True)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.setSizePolicy(QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Fixed)
+            self.group.addButton(b, i)
+            self._lay.addWidget(b)
+            self.buttons.append(b)
+        self.buttons[0].setChecked(True)
+
+    def set_labels(self, labels: list) -> None:
+        for b, text in zip(self.buttons, labels):
+            b.setText(text)
+            self.fit_button(b)
+        self.relayout()
+
+    def fit_button(self, button) -> None:
+        fm = button.fontMetrics()
+        # QSS padding is 4px 10px; extra slack covers the bold checked state.
+        need = fm.horizontalAdvance(button.text()) + 28
+        button.setMinimumWidth(max(need, 48))
+
+    def needed_width(self) -> int:
+        m = self._lay.contentsMargins()
+        return m.left() + m.right() + self._lay.spacing() + sum(b.minimumWidth() for b in self.buttons)
+
+    def stacked_width(self) -> int:
+        m = self._lay.contentsMargins()
+        return m.left() + m.right() + max(b.minimumWidth() for b in self.buttons)
+
+    def sizeHint(self):
+        hint = super().sizeHint()
+        return QSize(max(hint.width(), self.needed_width()), hint.height())
+
+    def minimumSizeHint(self):
+        hint = super().minimumSizeHint()
+        return QSize(max(hint.width(), self.stacked_width()), hint.height())
+
+    def relayout(self) -> None:
+        avail = self.width() if self.width() > 0 else self.needed_width()
+        vertical = avail < self.needed_width()
+        direction = QBoxLayout.Direction.TopToBottom if vertical else QBoxLayout.Direction.LeftToRight
+        if self._lay.direction() != direction:
+            self._lay.setDirection(direction)
+        self.setSizePolicy(
+            QSizePolicy.Policy.Expanding,
+            QSizePolicy.Policy.Minimum if vertical else QSizePolicy.Policy.Fixed,
+        )
+        self.updateGeometry()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.relayout()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        for b in self.buttons:
+            self.fit_button(b)
+        self.relayout()
+
+
 def _segment(labels: list, parent=None):
-    frame = QFrame(parent)
-    frame.setObjectName("Segment")
-    lay = QHBoxLayout(frame)
-    lay.setContentsMargins(3, 3, 3, 3)
-    lay.setSpacing(2)
-    group = QButtonGroup(frame)
-    group.setExclusive(True)
-    buttons = []
-    for i, text in enumerate(labels):
-        b = QPushButton(text)
-        b.setProperty("seg", "true")
-        b.setCheckable(True)
-        b.setCursor(Qt.CursorShape.PointingHandCursor)
-        group.addButton(b, i)
-        lay.addWidget(b)
-        buttons.append(b)
-    buttons[0].setChecked(True)
-    return frame, buttons, group
+    frame = SegmentBar(parent)
+    frame.set_labels(labels)
+    return frame, frame.buttons, frame.group
 
 
 def _button(text, kind=None, small=False):
@@ -103,8 +163,8 @@ class MainWindow(QMainWindow):
         theme.set_theme(self.theme_name)
         self.setAcceptDrops(True)
         self.setWindowIcon(app_icon())
-        w, h = (self.cfg.get("window") or [1280, 800])[:2]
-        self.resize(int(w), int(h))
+        w, h = tree_core._as_window(self.cfg.get("window"))
+        self.resize(w, h)
         self._save_timer = QTimer(self)
         self._save_timer.setSingleShot(True)
         self._save_timer.setInterval(400)
@@ -178,17 +238,17 @@ class MainWindow(QMainWindow):
     def _build_sidebar(self):
         side = QFrame()
         side.setObjectName("Sidebar")
-        side.setMinimumWidth(272)
-        side.setMaximumWidth(380)
+        side.setMinimumWidth(300)
+        side.setMaximumWidth(400)
         sl = QVBoxLayout(side)
         sl.setContentsMargins(16, 8, 16, 6)
         sl.setSpacing(4)
 
         self.sec_mode = self._section("")
         sl.addWidget(self.sec_mode)
-        seg, self.mode_btns, self.mode_group = _segment(["", ""])
+        self.mode_seg, self.mode_btns, self.mode_group = _segment(["", ""])
         self.mode_group.idClicked.connect(lambda _i: self._options_changed())
-        sl.addWidget(seg)
+        sl.addWidget(self.mode_seg)
         self.size_check = QCheckBox()
         self.size_check.toggled.connect(lambda _c: self._options_changed())
         sl.addWidget(self.size_check)
@@ -319,9 +379,9 @@ class MainWindow(QMainWindow):
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        side.setMinimumWidth(260)
-        scroll.setMinimumWidth(276)
-        scroll.setMaximumWidth(392)
+        side.setMinimumWidth(300)
+        scroll.setMinimumWidth(316)
+        scroll.setMaximumWidth(412)
         scroll.setWidget(side)
         self.sidebar_scroll = scroll
         return scroll
@@ -354,6 +414,7 @@ class MainWindow(QMainWindow):
         mrow = QHBoxLayout()
         self.md_info = QLabel("")
         self.md_info.setObjectName("Hint")
+        self.md_info.setWordWrap(True)
         mrow.addWidget(self.md_info, 1)
         self.fmt_label = QLabel()
         self.fmt_label.setObjectName("Hint")
@@ -378,9 +439,9 @@ class MainWindow(QMainWindow):
         il.setContentsMargins(0, 10, 0, 0)
         il.setSpacing(8)
         trow = QHBoxLayout()
-        seg2, self.img_btns, self.img_group = _segment(["", ""])
+        self.img_seg, self.img_btns, self.img_group = _segment(["", ""])
         self.img_group.idClicked.connect(self._image_view_changed)
-        trow.addWidget(seg2)
+        trow.addWidget(self.img_seg)
         trow.addSpacing(8)
         self.crumb_box = QWidget()
         self.crumb_lay = QHBoxLayout(self.crumb_box)
@@ -417,6 +478,7 @@ class MainWindow(QMainWindow):
         il.addWidget(self.img_stack, 1)
         self.img_hint = QLabel("")
         self.img_hint.setObjectName("Hint")
+        self.img_hint.setWordWrap(True)
         il.addWidget(self.img_hint)
         self.type_check = QCheckBox()
         self.type_check.toggled.connect(lambda _c: self._options_changed())
@@ -465,8 +527,7 @@ class MainWindow(QMainWindow):
         self.rescan_btn.setText(tr("rescan"))
         self.cancel_btn.setText(tr("cancel_scan"))
         self.sec_mode.setText(tr("display_mode"))
-        self.mode_btns[0].setText(tr("folders_only"))
-        self.mode_btns[1].setText(tr("folders_files"))
+        self.mode_seg.set_labels([tr("folders_only"), tr("folders_files")])
         self.size_check.setText(tr("show_size"))
         self.sec_depth.setText(tr("max_depth"))
         self.depth_spin.setSpecialValueText(tr("unlimited"))
@@ -508,8 +569,7 @@ class MainWindow(QMainWindow):
         self.tabs.setTabText(0, "Markdown")
         self.tabs.setTabText(1, tr("tab_diagram"))
         self.copy_btn.setText(tr("copy"))
-        self.img_btns[0].setText(tr("tree_diagram"))
-        self.img_btns[1].setText(tr("treemap"))
+        self.img_seg.set_labels([tr("tree_diagram"), tr("treemap")])
         self.expand_btn.setText(tr("expand_all"))
         self.collapse_btn.setText(tr("collapse_all"))
         self.fit_btn.setText(tr("fit"))
@@ -552,6 +612,10 @@ class MainWindow(QMainWindow):
         theme.set_theme(self.theme_name)
         if hasattr(self, "exclude_list"):
             self._fit_exclude_list()
+        if hasattr(self, "mode_seg"):
+            self.mode_seg.set_labels([self.mode_btns[0].text(), self.mode_btns[1].text()])
+        if hasattr(self, "img_seg"):
+            self.img_seg.set_labels([self.img_btns[0].text(), self.img_btns[1].text()])
         app = QGuiApplication.instance()
         if app is not None:
             app.setStyleSheet(theme.qss())
@@ -639,7 +703,7 @@ class MainWindow(QMainWindow):
             excludes=[self.exclude_list.item(i).text() for i in range(self.exclude_list.count())],
             mermaid=self.mermaid_check.isChecked(),
             mermaid_style=self.mermaid_style.currentData() or "graph",
-            mermaid_max_nodes=int(self.cfg.get("mermaid_max_nodes", 150)),
+            mermaid_max_nodes=tree_core._as_int(self.cfg.get("mermaid_max_nodes", 150), 150, 1, 100000),
             show_stats=self.stats_check.isChecked(),
             top_files=self.top_check.isChecked(),
             use_gitignore=self.gitignore_check.isChecked(),
@@ -825,7 +889,7 @@ class MainWindow(QMainWindow):
         self.md_view.setPlainText(text)
         self.save_btn.setText(tr("save_md") if fmt == "markdown" else tr("save_as"))
         d, f = tree_core.count_view(self.view_root)
-        size = res.root.size
+        size = getattr(self.view_root, "stat_size", self.view_root.size)
         if opt.needs_v13_view() and hasattr(self.view_root, "stat_files"):
             d, f, size = self.view_root.stat_dirs, self.view_root.stat_files, self.view_root.stat_size
         self._counts = (d, f, opt.mode == tree_core.MODE_ALL, size)
