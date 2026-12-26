@@ -37,12 +37,27 @@ jobs:
       - name: Smoke test
         shell: pwsh
         run: |
-          $exe = "dist/folder-to-markdown/folder-to-markdown.exe"
+          $exe = Join-Path (Get-Location) "dist/folder-to-markdown/folder-to-markdown.exe"
           if (-not (Test-Path $exe)) { throw "missing $exe" }
-          & $exe --version
-          if ($LASTEXITCODE -ne 0) { throw "--version failed with exit code $LASTEXITCODE" }
-          & $exe --selftest
-          if ($LASTEXITCODE -ne 0) { throw "--selftest failed with exit code $LASTEXITCODE" }
+          $internal = Join-Path (Split-Path $exe) "_internal"
+          foreach ($rel in @("i18n/en.json", "assets/icon.ico")) {
+            $bundled = Join-Path $internal $rel
+            $beside = Join-Path (Split-Path $exe) $rel
+            if (-not ((Test-Path $bundled) -or (Test-Path $beside))) {
+              throw "bundled resource missing: $rel"
+            }
+          }
+          function Invoke-Frozen([string]$flag) {
+            # --noconsole builds are GUI-subsystem apps. PowerShell's `& $exe`
+            # does not wait and leaves $LASTEXITCODE unset ($null -ne 0 is true).
+            $p = Start-Process -FilePath $exe -ArgumentList $flag -Wait -PassThru -NoNewWindow
+            if ($null -eq $p.ExitCode -or $p.ExitCode -ne 0) {
+              throw "$flag failed with exit code $($p.ExitCode)"
+            }
+            Write-Host "$flag exit=$($p.ExitCode)"
+          }
+          Invoke-Frozen "--version"
+          Invoke-Frozen "--selftest"
 
       - name: Resolve release tag
         id: tag
