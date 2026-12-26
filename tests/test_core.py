@@ -140,12 +140,19 @@ def test_markdown_folders_mode_and_sizes(tmp_path):
 def test_mermaid_escape_and_truncation(tmp_path):
     root = tmp_path / "m"
     (root / "a (1) [x]").mkdir(parents=True)
-    (root / 'q"uote').mkdir()
+    # Windows cannot create a folder named q"uote; keep the node count and
+    # still exercise quote escaping in the rendered diagram.
+    quote_on_disk = "quote" if sys.platform.startswith("win") else 'q"uote'
+    (root / quote_on_disk).mkdir()
     for i in range(10):
         (root / f"d{i}").mkdir()
     res = scanned(root)
     opt = tc.Options(mode="folders", max_depth=0, mermaid=True, mermaid_style="graph")
     v = tc.build_view(res.root, opt)
+    if quote_on_disk != 'q"uote':
+        for child in v.children:
+            if child.name == quote_on_disk:
+                child.name = 'q"uote'
     mm = tc.render_mermaid(v, opt)
     assert mm.startswith("```mermaid\ngraph LR")
     assert "a #40;1#41; #91;x#93;/" in mm

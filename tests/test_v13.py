@@ -251,8 +251,15 @@ def test_html_output_well_formed_and_self_contained(sample):
 
 def test_html_escapes_names(tmp_path):
     r = tmp_path / "esc"
-    write(r, "a<b>&c/x.txt", 1)
+    # Windows cannot create a folder named a<b>&c; keep the scan path and
+    # still exercise HTML escaping on the rendered node name.
+    folder = "a_b_c" if sys.platform.startswith("win") else "a<b>&c"
+    write(r, f"{folder}/x.txt", 1)
     root, opt, v = view(r, mode="all")
+    if folder != "a<b>&c":
+        for child in v.children:
+            if child.name == folder:
+                child.name = "a<b>&c"
     out = extra.render_output("html", v, opt)
     assert "a&lt;b&gt;&amp;c/" in out and "a<b>" not in out
 
