@@ -87,7 +87,7 @@ jobs:
           tag = os.environ["TAG"]
           version = tag[1:] if tag.startswith("v") else tag
           text = open("CHANGELOG.md", encoding="utf-8").read()
-          pattern = rf"^## v?{re.escape(version)}\b.*?(?=^## |\Z)"
+          pattern = rf"^##\s*\[?v?{re.escape(version)}\]?(?:\s|$).*?(?=^## |\Z)"
           match = re.search(pattern, text, re.M | re.S)
           notes = match.group(0).strip() if match else f"Release {tag}"
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:

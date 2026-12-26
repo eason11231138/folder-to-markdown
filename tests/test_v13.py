@@ -179,13 +179,18 @@ def test_text_output(sample):
     assert "```" not in txt and "# proj" not in txt
 
 
-def _check_schema(n):
-    assert set(n) == {"name", "type", "size", "file_count", "children"}
+def _check_schema(n, files_hidden=False):
+    keys = set(n)
+    required = {"name", "type", "size", "file_count", "children"}
+    extra_ok = {"files_hidden"} if files_hidden and n.get("type") == "directory" else set()
+    assert required <= keys <= required | extra_ok
     assert n["type"] in ("directory", "file")
     assert isinstance(n["size"], int) and isinstance(n["file_count"], int)
     assert isinstance(n["children"], list)
+    if files_hidden and n["type"] == "directory":
+        assert n.get("files_hidden") is True
     for c in n["children"]:
-        _check_schema(c)
+        _check_schema(c, files_hidden=files_hidden)
 
 
 def test_json_output_schema(sample):

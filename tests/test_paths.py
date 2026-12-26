@@ -70,7 +70,7 @@ def test_version_and_selftest_flags():
     )
     assert version.returncode == 0
     assert "folder-to-markdown" in version.stdout
-    assert "1.3" in version.stdout
+    assert "1.3.1" in version.stdout
     selftest = subprocess.run(
         [sys.executable, os.path.join(BASE, "app.py"), "--selftest"],
         cwd=BASE, capture_output=True, text=True, env=env, check=False,

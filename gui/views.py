@@ -115,8 +115,11 @@ class TreeNodeItem(QGraphicsItem):
             self.setCursor(Qt.CursorShape.PointingHandCursor)
         tip = view_node.path
         if view_node.is_dir and view_node.src is not None:
-            tip += "\n" + tr("tip_counts", size=tree_core.human_size(view_node.size),
-                             dirs=view_node.src.dir_count, files=view_node.src.file_count)
+            dirs = getattr(view_node, "stat_dirs", view_node.src.dir_count)
+            files = getattr(view_node, "stat_files", view_node.src.file_count)
+            size = getattr(view_node, "stat_size", view_node.size)
+            tip += "\n" + tr("tip_counts", size=tree_core.human_size(size),
+                             dirs=dirs, files=files)
         elif not view_node.is_dir:
             tip += f"\n{tree_core.human_size(view_node.size)}"
         self.setToolTip(tip)
@@ -558,8 +561,9 @@ class TreemapView(QWidget):
             n = t.node
             extra = ""
             if n.is_dir and n.src is not None:
-                extra = tr("tip_files", n=n.src.file_count)
-            self.setToolTip(f"{n.path}\n{tree_core.human_size(n.size)}{extra}")
+                extra = tr("tip_files", n=getattr(n, "stat_files", n.src.file_count))
+            size = getattr(n, "stat_size", n.size) if n.is_dir else n.size
+            self.setToolTip(f"{n.path}\n{tree_core.human_size(size)}{extra}")
             if n.is_dir and n.children:
                 self.setCursor(Qt.CursorShape.PointingHandCursor)
             else:

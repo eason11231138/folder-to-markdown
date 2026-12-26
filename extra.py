@@ -96,9 +96,15 @@ class GitRule:
     def __init__(self, negate: bool, dir_only: bool, regex: str):
         self.negate = negate
         self.dir_only = dir_only
-        self.regex = re.compile(regex)
+        try:
+            self.regex = re.compile(regex)
+        except re.error:
+            # Invalid patterns (for example a bad character range) match nothing.
+            self.regex = None
 
     def matches(self, rel: str, is_dir: bool) -> bool:
+        if self.regex is None:
+            return False
         if self.dir_only and not is_dir:
             return False
         return self.regex.fullmatch(rel) is not None
@@ -127,7 +133,10 @@ def parse_gitignore(text: str) -> list:
             line = line[1:]
         body = _glob_to_re(line)
         regex = body if anchored else "(?:.*/)?" + body
-        rules.append(GitRule(negate, dir_only, regex))
+        rule = GitRule(negate, dir_only, regex)
+        if rule.regex is None:
+            continue
+        rules.append(rule)
     return rules
 
 
@@ -322,9 +331,9 @@ def _build(node, ctx, depth, rel, layers, is_root):
         return v
     f, d, s = _measure(node, ctx, rel, layers)
     v.stat_files, v.stat_dirs, v.stat_size = f, d, s
-    o = ctx.opt
-    if o.use_gitignore or o.hide_empty or (o.ext_filter and ctx.exts):
-        v.size = s          # 新篩選開啟時，方塊圖大小也只算通過篩選的檔案
+    # Folder size always follows the active excludes and filters, matching
+    # statistics, JSON, the treemap, and the status bar.
+    v.size = s
     if ctx.opt.max_depth and depth >= ctx.opt.max_depth:
         v.cut = bool(node.children)
         _collect_hidden_categories(node, ctx, rel, layers, v, depth_limited=True)
@@ -467,9 +476,11 @@ def _json_node(v, opt) -> dict:
          "file_count": int(v.stat_files if v.is_dir else 0)}
     if v.is_dir:
         kids = [_json_node(c, opt) for c in v.children]
-        if opt.mode != tc.MODE_ALL and v.hidden_files:
-            pass
         d["children"] = kids
+        # Folders-only mode omits file nodes from children; file_count still
+        # counts every file underneath after filtering.
+        if opt.mode != tc.MODE_ALL:
+            d["files_hidden"] = True
     else:
         d["children"] = []
     return d
