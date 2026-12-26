@@ -8,9 +8,10 @@ from __future__ import annotations
 
 import json
 import os
-import sys
 
-I18N_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "i18n")
+import paths
+
+I18N_DIR = paths.resource_path("i18n")
 
 LANGUAGES = ["zh-TW", "zh-CN", "en", "ja", "es"]
 NATIVE_NAMES = {"zh-TW": "繁體中文", "zh-CN": "简体中文", "en": "English", "ja": "日本語", "es": "Español"}

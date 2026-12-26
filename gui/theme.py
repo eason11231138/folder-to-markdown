@@ -32,6 +32,8 @@ DARK = {
     "scroll": "#4A5160",
     "link": "#4A5160",
     "input": "#333842",
+    "primary_text": "#FFFFFF",
+    "scroll_hover": "#5B9BF8",
 }
 
 # 淺色：白底面板＋淺灰畫布，文字對比符合 WCAG AA（一般文字 ≥ 4.5:1）
@@ -60,6 +62,8 @@ LIGHT = {
     "scroll": "#C3C9D2",
     "link": "#9AA3B2",
     "input": "#FFFFFF",
+    "primary_text": "#FFFFFF",
+    "scroll_hover": "#2563EB",
 }
 
 PALETTES = {"dark": DARK, "light": LIGHT}
@@ -89,6 +93,13 @@ def set_theme(name: str) -> None:
     _current = "light" if name == "light" else "dark"
     C.clear()
     C.update(PALETTES[_current])
+    apply_accent()
+
+
+def apply_accent() -> None:
+    """介面強調色跟著目前的圖像配色（gui.palettes）。"""
+    from gui import palettes  # 延後匯入，避免循環匯入
+    C.update(palettes.ui_accent(palettes.current_palette(), _current))
 
 
 def system_prefers_light():
@@ -189,8 +200,59 @@ def _arrow_path() -> str:
     return path.replace(chr(92), "/")
 
 
+def _tint_png(name: str, draw) -> str:
+    import tempfile
+    from PySide6.QtGui import QImage
+    path = os.path.join(tempfile.gettempdir(), name)
+    if not os.path.isfile(path):
+        img = QImage(*draw[0], QImage.Format.Format_ARGB32)
+        img.fill(0)
+        draw[1](img)
+        img.save(path, "PNG")
+    return path.replace(chr(92), "/")
+
+
+def _check_path() -> str:
+    """勾選框打勾的小圖，顏色用強調色上的文字色。"""
+    from PySide6.QtCore import QPointF, Qt
+    from PySide6.QtGui import QColor, QPainter, QPen
+    color = C["primary_text"]
+
+    def draw(img):
+        p = QPainter(img)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        pen = QPen(QColor(color), 2.2)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        p.setPen(pen)
+        p.drawPolyline([QPointF(3.5, 8.5), QPointF(6.8, 11.8), QPointF(12.8, 4.6)])
+        p.end()
+    return _tint_png(f"f2md_check_{color.lstrip('#')}.png", ((16, 16), draw))
+
+
+def _spin_arrow_path(direction: str, color: str) -> str:
+    from PySide6.QtCore import QPointF
+    from PySide6.QtGui import QColor, QPainter, QPolygonF
+
+    def draw(img):
+        p = QPainter(img)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(QColor(0, 0, 0, 0))
+        p.setBrush(QColor(color))
+        pts = [QPointF(1, 8), QPointF(11, 8), QPointF(6, 2)] if direction == "up" else [QPointF(1, 2), QPointF(11, 2), QPointF(6, 8)]
+        p.drawPolygon(QPolygonF(pts))
+        p.end()
+    return _tint_png(f"f2md_spin_{direction}_{color.lstrip('#')}.png", ((12, 10), draw))
+
+
 def qss() -> str:
+    c = C
     arrow = _arrow_path()
+    check = _check_path()
+    spin_up = _spin_arrow_path("up", c["text_body"])
+    spin_down = _spin_arrow_path("down", c["text_body"])
+    spin_up_hi = _spin_arrow_path("up", c["primary_text"])
+    spin_down_hi = _spin_arrow_path("down", c["primary_text"])
     fam = ", ".join(f'"{f}"' for f in font_families())
     mono = ", ".join(f'"{f}"' for f in mono_families())
     c = C
@@ -207,6 +269,9 @@ def qss() -> str:
     QLabel#Warn {{ color: {c["warning"]}; font-size: 12px; }}
     QLabel#Empty {{ color: {c["text_muted"]}; font-size: 15px; }}
     QFrame#Sidebar {{ background-color: {c["sidebar"]}; border-right: 1px solid {c["border"]}; }}
+    QScrollArea#SidebarScroll {{ background-color: {c["sidebar"]}; border: none; border-right: 1px solid {c["border"]}; }}
+    QScrollArea#SidebarScroll > QWidget > QWidget {{ background-color: {c["sidebar"]}; }}
+    QLabel#StatsPanel {{ background-color: {c["surface"]}; border: 1px solid {c["border"]}; border-radius: 6px; padding: 6px 10px; font-weight: 600; }}
     QFrame#TopBar {{ background-color: {c["canvas"]}; border-bottom: 1px solid {c["border"]}; }}
     QFrame#BottomBar {{ background-color: {c["canvas"]}; border-top: 1px solid {c["border"]}; }}
     QFrame#ToolRow {{ background: transparent; }}
@@ -218,7 +283,7 @@ def qss() -> str:
     }}
     QPushButton:hover {{ background-color: {c["btn_hover"]}; border-color: {c["btn_hover_border"]}; }}
     QPushButton:disabled {{ color: {c["disabled"]}; border-color: {c["border"]}; background-color: {c["surface"]}; }}
-    QPushButton[kind="primary"] {{ background-color: {c["primary"]}; border-color: {c["primary"]}; color: #ffffff; font-weight: 600; }}
+    QPushButton[kind="primary"] {{ background-color: {c["primary"]}; border-color: {c["primary"]}; color: {c["primary_text"]}; font-weight: 600; }}
     QPushButton[kind="primary"]:hover {{ background-color: {c["primary_hover"]}; }}
     QPushButton[kind="primary"]:pressed {{ background-color: {c["primary_pressed"]}; }}
     QPushButton[kind="primary"]:disabled {{ background-color: {c["primary_disabled"]}; border-color: {c["primary_disabled"]}; color: {c["primary_disabled_text"]}; }}
@@ -228,7 +293,7 @@ def qss() -> str:
         padding: 4px 10px; min-height: 18px; color: {c["text_body"]};
     }}
     QPushButton[seg="true"]:hover {{ background-color: {c["hover"]}; color: {c["text"]}; }}
-    QPushButton[seg="true"]:checked {{ background-color: {c["primary"]}; border-color: {c["primary"]}; color: #ffffff; font-weight: 600; }}
+    QPushButton[seg="true"]:checked {{ background-color: {c["primary"]}; border-color: {c["primary"]}; color: {c["primary_text"]}; font-weight: 600; }}
     QPushButton[seg="true"]:disabled {{ color: {c["disabled"]}; background: transparent; }}
     QPushButton#Crumb {{ background: transparent; border: none; color: {c["text_body"]}; padding: 2px 6px; }}
     QPushButton#Crumb:hover {{ color: {c["text"]}; background-color: {c["hover"]}; }}
@@ -240,7 +305,7 @@ def qss() -> str:
     }}
     QLineEdit {{ min-height: 22px; }}
     QSpinBox {{ min-height: 22px; min-width: 70px; }}
-    QLineEdit:focus, QSpinBox:focus {{ border-color: {c["border_accent"]}; }}
+    QLineEdit:focus, QSpinBox:focus, QComboBox:focus, QListWidget:focus, QPlainTextEdit:focus {{ border-color: {c["border_accent"]}; }}
     QListWidget {{ background-color: {c["surface"]}; padding: 2px; outline: none; }}
     QListWidget::item {{ padding: 3px 6px; border-radius: 4px; }}
     QListWidget::item:selected {{ background-color: {c["sel_bg"]}; }}
@@ -253,7 +318,9 @@ def qss() -> str:
     QCheckBox {{ spacing: 8px; color: {c["text_body"]}; }}
     QCheckBox:disabled {{ color: {c["disabled"]}; }}
     QCheckBox::indicator {{ width: 15px; height: 15px; border: 1px solid {c["border"]}; border-radius: 4px; background: {c["hover"]}; }}
-    QCheckBox::indicator:checked {{ background: {c["primary"]}; border-color: {c["primary"]}; }}
+    QCheckBox::indicator:hover {{ border-color: {c["border_accent"]}; }}
+    QCheckBox::indicator:checked {{ background: {c["primary"]}; border-color: {c["primary"]}; image: url("{check}"); }}
+    QCheckBox::indicator:checked:disabled {{ background: {c["primary_disabled"]}; border-color: {c["primary_disabled"]}; }}
     QTabWidget::pane {{ border: none; background: transparent; top: -1px; }}
     QTabBar::tab {{
         background: transparent; color: {c["text_body"]}; padding: 8px 18px;
@@ -264,8 +331,17 @@ def qss() -> str:
     QGraphicsView {{ background-color: {c["surface"]}; border: 1px solid {c["border"]}; border-radius: 8px; }}
     QScrollBar:vertical {{ background: transparent; width: 10px; margin: 2px; }}
     QScrollBar::handle:vertical {{ background: {c["scroll"]}; border-radius: 4px; min-height: 30px; }}
+    QScrollBar::handle:vertical:hover, QScrollBar::handle:horizontal:hover {{ background: {c["scroll_hover"]}; }}
     QScrollBar:horizontal {{ background: transparent; height: 10px; margin: 2px; }}
     QScrollBar::handle:horizontal {{ background: {c["scroll"]}; border-radius: 4px; min-width: 30px; }}
+    QSpinBox::up-button, QSpinBox::down-button {{ subcontrol-origin: border; width: 18px; border: none; background: transparent; }}
+    QSpinBox::up-button {{ subcontrol-position: top right; }}
+    QSpinBox::down-button {{ subcontrol-position: bottom right; }}
+    QSpinBox::up-button:hover, QSpinBox::down-button:hover {{ background: {c["primary"]}; }}
+    QSpinBox::up-arrow {{ image: url("{spin_up}"); width: 8px; height: 6px; }}
+    QSpinBox::down-arrow {{ image: url("{spin_down}"); width: 8px; height: 6px; }}
+    QSpinBox::up-arrow:hover, QSpinBox::down-arrow:hover {{ image: url("{spin_up_hi}"); }}
+    QSpinBox::down-arrow:hover {{ image: url("{spin_down_hi}"); }}
     QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; }}
     QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
     QToolTip {{ background-color: {c["sidebar"]}; color: {c["text"]}; border: 1px solid {c["border"]}; padding: 4px 6px; }}

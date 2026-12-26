@@ -9,16 +9,32 @@ from PySide6.QtCore import QObject, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QFileDialog,
                                QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QMainWindow,
-                               QPlainTextEdit, QPushButton, QSpinBox, QStackedWidget, QTabWidget,
+                               QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QSpinBox, QStackedWidget, QTabWidget,
                                QVBoxLayout, QWidget)
 
+import extra
+import paths
 import tree_core
+
+
+def app_icon():
+    """程式圖示（assets/icon.ico，多尺寸）。要換圖示時，替換 assets/ 裡的 icon.svg、icon.ico、icon.png 即可。"""
+    from PySide6.QtGui import QIcon
+    for name in ("icon.ico", "icon.png", "icon.svg"):
+        path = paths.resource_path("assets", name)
+        if os.path.isfile(path):
+            icon = QIcon(path)
+            if not icon.isNull():
+                return icon
+    return QIcon()
+
+
 from gui import palettes, theme
-from gui.i18n import LANGUAGES, NATIVE_NAMES, resolve, set_language, tr
+from gui.i18n import LANGUAGES, NATIVE_NAMES, current as current_language, resolve, set_language, tr
 from gui.views import TreeDiagramView, TreemapView
 
-APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CONFIG_PATH = os.path.join(APP_DIR, "config.json")
+APP_DIR = paths.resource_dir()
+CONFIG_PATH = paths.config_path()
 
 
 class _ScanWorker(QObject):
@@ -86,6 +102,7 @@ class MainWindow(QMainWindow):
         self.theme_name = theme.resolve_theme(self.cfg.get("theme", "system"))
         theme.set_theme(self.theme_name)
         self.setAcceptDrops(True)
+        self.setWindowIcon(app_icon())
         w, h = (self.cfg.get("window") or [1280, 800])[:2]
         self.resize(int(w), int(h))
         self._save_timer = QTimer(self)
@@ -164,8 +181,8 @@ class MainWindow(QMainWindow):
         side.setMinimumWidth(272)
         side.setMaximumWidth(380)
         sl = QVBoxLayout(side)
-        sl.setContentsMargins(16, 16, 16, 16)
-        sl.setSpacing(8)
+        sl.setContentsMargins(16, 8, 16, 6)
+        sl.setSpacing(4)
 
         self.sec_mode = self._section("")
         sl.addWidget(self.sec_mode)
@@ -175,7 +192,7 @@ class MainWindow(QMainWindow):
         self.size_check = QCheckBox()
         self.size_check.toggled.connect(lambda _c: self._options_changed())
         sl.addWidget(self.size_check)
-        sl.addSpacing(8)
+        sl.addSpacing(4)
 
         self.sec_depth = self._section("")
         sl.addWidget(self.sec_depth)
@@ -191,13 +208,18 @@ class MainWindow(QMainWindow):
         row.addWidget(hint)
         row.addStretch(1)
         sl.addLayout(row)
-        sl.addSpacing(8)
+        sl.addSpacing(4)
 
         self.sec_excludes = self._section("")
         sl.addWidget(self.sec_excludes)
         self.exclude_list = QListWidget()
         self.exclude_list.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         
+        self.exclude_list.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        self.exclude_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.exclude_list.setTextElideMode(Qt.TextElideMode.ElideRight)
+        self.exclude_list.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self._fit_exclude_list()
         sl.addWidget(self.exclude_list, 1)
         add_row = QHBoxLayout()
         self.exclude_edit = QLineEdit()
@@ -225,9 +247,27 @@ class MainWindow(QMainWindow):
         self.ex_hint = ex_hint
         ex_hint.setObjectName("Hint")
         sl.addWidget(ex_hint)
-        sl.addSpacing(8)
+        self.gitignore_check = QCheckBox()
+        self.gitignore_check.toggled.connect(lambda _c: self._options_changed())
+        sl.addWidget(self.gitignore_check)
+        self.ext_check = QCheckBox()
+        self.ext_check.toggled.connect(lambda _c: self._options_changed())
+        sl.addWidget(self.ext_check)
+        self.ext_edit = QLineEdit()
+        self.ext_edit.textChanged.connect(self._ext_text_changed)
+        sl.addWidget(self.ext_edit)
+        self.hide_empty_check = QCheckBox()
+        self.hide_empty_check.toggled.connect(lambda _c: self._options_changed())
+        sl.addWidget(self.hide_empty_check)
+        sl.addSpacing(4)
 
         sl.addWidget(self._section("Markdown"))
+        self.stats_check = QCheckBox()
+        self.stats_check.toggled.connect(lambda _c: self._options_changed())
+        sl.addWidget(self.stats_check)
+        self.top_check = QCheckBox()
+        self.top_check.toggled.connect(lambda _c: self._options_changed())
+        sl.addWidget(self.top_check)
         self.mermaid_check = QCheckBox()
         self.mermaid_check.toggled.connect(self._mermaid_toggled)
         sl.addWidget(self.mermaid_check)
@@ -236,7 +276,7 @@ class MainWindow(QMainWindow):
         self.mermaid_style.addItem("", "mindmap")
         self.mermaid_style.currentIndexChanged.connect(lambda _i: self._options_changed())
         sl.addWidget(self.mermaid_style)
-        sl.addSpacing(8)
+        sl.addSpacing(4)
 
         # 語言／外觀／匯出背景
         self.sec_language = self._section("")
@@ -270,13 +310,21 @@ class MainWindow(QMainWindow):
         row2.addLayout(col_p, 1)
         sl.addLayout(row2)
         self.sec_export_bg = self._section("")
-        sl.addWidget(self.sec_export_bg)
         self.bg_combo = QComboBox()
         for code in ("current", "dark", "light", "transparent"):
             self.bg_combo.addItem("", code)
         self.bg_combo.currentIndexChanged.connect(self._export_bg_changed)
-        sl.addWidget(self.bg_combo)
-        return side
+        scroll = QScrollArea()
+        scroll.setObjectName("SidebarScroll")
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        side.setMinimumWidth(260)
+        scroll.setMinimumWidth(276)
+        scroll.setMaximumWidth(392)
+        scroll.setWidget(side)
+        self.sidebar_scroll = scroll
+        return scroll
 
     def _build_content(self):
         wrap = QWidget()
@@ -295,6 +343,10 @@ class MainWindow(QMainWindow):
         ml = QVBoxLayout(md)
         ml.setContentsMargins(0, 10, 0, 0)
         ml.setSpacing(10)
+        self.stats_panel = QLabel("")
+        self.stats_panel.setObjectName("StatsPanel")
+        self.stats_panel.hide()
+        ml.addWidget(self.stats_panel)
         self.md_view = QPlainTextEdit()
         self.md_view.setReadOnly(True)
         self.md_view.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
@@ -303,6 +355,14 @@ class MainWindow(QMainWindow):
         self.md_info = QLabel("")
         self.md_info.setObjectName("Hint")
         mrow.addWidget(self.md_info, 1)
+        self.fmt_label = QLabel()
+        self.fmt_label.setObjectName("Hint")
+        mrow.addWidget(self.fmt_label)
+        self.fmt_combo = QComboBox()
+        for code in tree_core.OUTPUT_FORMATS:
+            self.fmt_combo.addItem("", code)
+        self.fmt_combo.currentIndexChanged.connect(lambda _i: self._options_changed())
+        mrow.addWidget(self.fmt_combo)
         self.copy_btn = _button("")
         self.copy_btn.clicked.connect(self.copy_markdown)
         mrow.addWidget(self.copy_btn)
@@ -337,6 +397,9 @@ class MainWindow(QMainWindow):
         self.fit_btn = _button("", small=True)
         self.fit_btn.clicked.connect(lambda: self.tree_view.fit())
         trow.addWidget(self.fit_btn)
+        self.bg_combo.setToolTip(tr("export_bg"))
+        trow.addWidget(self.sec_export_bg)
+        trow.addWidget(self.bg_combo)
         self.png_btn = _button("", small=True)
         self.png_btn.clicked.connect(self.export_png)
         trow.addWidget(self.png_btn)
@@ -355,6 +418,9 @@ class MainWindow(QMainWindow):
         self.img_hint = QLabel("")
         self.img_hint.setObjectName("Hint")
         il.addWidget(self.img_hint)
+        self.type_check = QCheckBox()
+        self.type_check.toggled.connect(lambda _c: self._options_changed())
+        trow.insertWidget(2, self.type_check)
         self.tabs.addTab(img, "")
         self.stack.addWidget(self.tabs)
         wl.addWidget(self.stack, 1)
@@ -364,8 +430,11 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------ language / theme
     @staticmethod
     def _md_labels() -> dict:
-        return {"unreadable": tr("md_unreadable"), "mermaid_truncated": tr("mermaid_truncated"),
-                "md_suffix": tr("md_suffix"), "files_group": tr("files_group")}
+        d = {"unreadable": tr("md_unreadable"), "mermaid_truncated": tr("mermaid_truncated"),
+             "md_suffix": tr("md_suffix"), "files_group": tr("files_group")}
+        for k in ("stats_suffix", "stats_suffix_singular", "stats_summary", "top_files_title", "col_path", "col_size"):
+            d[k] = tr(k)
+        return d
 
     def set_status(self, key: str, **kw):
         self._status = (key, kw)
@@ -410,6 +479,17 @@ class MainWindow(QMainWindow):
         self.reset_btn.setText(tr("reset_defaults"))
         self.ex_hint.setText(tr("wildcard_hint"))
         self.mermaid_check.setText(tr("append_mermaid"))
+        self.gitignore_check.setText(tr("use_gitignore"))
+        self.ext_check.setText(tr("ext_filter"))
+        self.ext_edit.setPlaceholderText(tr("ext_placeholder"))
+        self.hide_empty_check.setText(tr("hide_empty"))
+        self.stats_check.setText(tr("show_stats"))
+        self.top_check.setText(tr("top_files"))
+        self.fmt_label.setText(tr("output_format"))
+        for i, code in enumerate(tree_core.OUTPUT_FORMATS):
+            self.fmt_combo.setItemText(i, tr("fmt_" + code))
+        self.type_check.setText(tr("color_by_type"))
+        self.save_btn.setText(tr("save_md") if self.output_format() == "markdown" else tr("save_as"))
         self.mermaid_style.setItemText(0, tr("mermaid_graph"))
         self.mermaid_style.setItemText(1, tr("mermaid_mindmap"))
         self.sec_language.setText(tr("language"))
@@ -421,13 +501,13 @@ class MainWindow(QMainWindow):
         for i, code in enumerate(palettes.PALETTE_IDS):
             self.palette_combo.setItemText(i, tr("palette_" + code))
         self.sec_export_bg.setText(tr("export_bg"))
+        self.bg_combo.setToolTip(tr("export_bg"))
         for i, key in enumerate(("bg_current", "theme_dark", "theme_light", "bg_transparent")):
             self.bg_combo.setItemText(i, tr(key))
         self.empty_label.setText(tr("empty_hint"))
         self.tabs.setTabText(0, "Markdown")
         self.tabs.setTabText(1, tr("tab_diagram"))
         self.copy_btn.setText(tr("copy"))
-        self.save_btn.setText(tr("save_md"))
         self.img_btns[0].setText(tr("tree_diagram"))
         self.img_btns[1].setText(tr("treemap"))
         self.expand_btn.setText(tr("expand_all"))
@@ -458,8 +538,20 @@ class MainWindow(QMainWindow):
         self._refresh(keep_view=True)
         self.save_settings()
 
+    def _fit_exclude_list(self):
+        """排除名稱清單至少顯示 5 列，高度依字型列高計算（不同 DPI／字級都不會裁到文字）。"""
+        lw = self.exclude_list
+        row = lw.fontMetrics().height() + 8          # QSS 內距 3px × 2，再留一點空隙
+        if lw.count():
+            row = max(row, lw.sizeHintForRow(0))
+        frame = lw.frameWidth() * 2 + 2 * 2 + 2       # 邊框＋QSS padding 2px＋邊框線
+        lw.setMinimumHeight(row * 5 + frame)
+        lw.setMaximumHeight(row * 7 + frame)
+
     def apply_theme(self):
         theme.set_theme(self.theme_name)
+        if hasattr(self, "exclude_list"):
+            self._fit_exclude_list()
         app = QGuiApplication.instance()
         if app is not None:
             app.setStyleSheet(theme.qss())
@@ -475,6 +567,7 @@ class MainWindow(QMainWindow):
 
     def _palette_changed(self, _i=0):
         palettes.set_palette(self.palette_combo.currentData() or palettes.DEFAULT_PALETTE)
+        self.apply_theme()   # 介面強調色跟著配色重新套用
         if self.tree_view.view_root is not None:
             self.tree_view.rebuild(fit=False)
         self.treemap.update()
@@ -498,7 +591,9 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------ settings
     def _apply_config_to_widgets(self):
-        widgets = [self.depth_spin, self.size_check, self.mermaid_check, self.mermaid_style]
+        widgets = [self.depth_spin, self.size_check, self.mermaid_check, self.mermaid_style,
+                   self.gitignore_check, self.ext_check, self.ext_edit, self.hide_empty_check,
+                   self.stats_check, self.top_check, self.fmt_combo, self.type_check]
         for w in widgets:
             w.blockSignals(True)
         self.mode_btns[0 if self.cfg["mode"] == tree_core.MODE_FOLDERS else 1].setChecked(True)
@@ -508,6 +603,15 @@ class MainWindow(QMainWindow):
         self.exclude_list.addItems(self.cfg["excludes"])
         self.mermaid_check.setChecked(bool(self.cfg["mermaid"]))
         self.mermaid_style.setCurrentIndex(0 if self.cfg["mermaid_style"] == "graph" else 1)
+        self.gitignore_check.setChecked(bool(self.cfg.get("use_gitignore")))
+        self.ext_check.setChecked(bool(self.cfg.get("ext_filter")))
+        self.ext_edit.setText(str(self.cfg.get("extensions", "")))
+        self.hide_empty_check.setChecked(bool(self.cfg.get("hide_empty")))
+        self.stats_check.setChecked(bool(self.cfg.get("show_stats")))
+        self.top_check.setChecked(bool(self.cfg.get("top_files")))
+        self.type_check.setChecked(bool(self.cfg.get("color_by_type")))
+        self.treemap.color_by_type = bool(self.cfg.get("color_by_type"))
+        self.fmt_combo.setCurrentIndex(max(0, self.fmt_combo.findData(self.cfg.get("output_format", "markdown"))))
         self.img_btns[0 if self.cfg["image_view"] == "tree" else 1].setChecked(True)
         for combo, key in ((self.lang_combo, "language"), (self.theme_combo, "theme"), (self.bg_combo, "export_bg"),
                          (self.palette_combo, "palette")):
@@ -525,6 +629,7 @@ class MainWindow(QMainWindow):
         files_mode = self.mode_btns[1].isChecked()
         self.size_check.setEnabled(files_mode)
         self.mermaid_style.setEnabled(self.mermaid_check.isChecked())
+        self.ext_edit.setEnabled(self.ext_check.isChecked())
 
     def options(self) -> tree_core.Options:
         return tree_core.Options(
@@ -535,7 +640,23 @@ class MainWindow(QMainWindow):
             mermaid=self.mermaid_check.isChecked(),
             mermaid_style=self.mermaid_style.currentData() or "graph",
             mermaid_max_nodes=int(self.cfg.get("mermaid_max_nodes", 150)),
+            show_stats=self.stats_check.isChecked(),
+            top_files=self.top_check.isChecked(),
+            use_gitignore=self.gitignore_check.isChecked(),
+            ext_filter=self.ext_check.isChecked(),
+            extensions=self.ext_edit.text(),
+            hide_empty=self.hide_empty_check.isChecked(),
+            color_by_type=self.type_check.isChecked(),
         )
+
+    def output_format(self) -> str:
+        return self.fmt_combo.currentData() or "markdown"
+
+    def _ext_text_changed(self, _t):
+        if self.ext_check.isChecked():
+            self._options_changed()
+        else:
+            self._save_timer.start()
 
     def save_settings(self):
         o = self.options()
@@ -545,7 +666,10 @@ class MainWindow(QMainWindow):
                         language=self.lang_combo.currentData() or "system",
                         theme=self.theme_combo.currentData() or "system",
                         export_bg=self.bg_combo.currentData() or "current",
-                        palette=self.palette_combo.currentData() or palettes.DEFAULT_PALETTE)
+                        palette=self.palette_combo.currentData() or palettes.DEFAULT_PALETTE,
+                        show_stats=o.show_stats, top_files=o.top_files, use_gitignore=o.use_gitignore,
+                        ext_filter=o.ext_filter, extensions=o.extensions, hide_empty=o.hide_empty,
+                        color_by_type=o.color_by_type, output_format=self.output_format())
         tree_core.save_config(self.config_path, self.cfg)
 
     def _options_changed(self):
@@ -690,17 +814,33 @@ class MainWindow(QMainWindow):
             return
         self.stack.setCurrentIndex(1)
         opt = self.options()
-        self.view_root = tree_core.build_view(res.root, opt)
-        md = tree_core.render_markdown(self.view_root, opt, self._md_labels())
-        self.md_view.setPlainText(md)
+        self.view_root = tree_core.build_view_auto(res.root, opt)
+        labels = self._md_labels()
+        files = extra.top_files(res.root, opt) if opt.top_files else []
+        fmt = self.output_format()
+        if fmt == "markdown" and not opt.needs_v13_view():
+            text = tree_core.render_markdown(self.view_root, opt, labels)
+        else:
+            text = extra.render_output(fmt, self.view_root, opt, labels, files, lang=current_language())
+        self.md_view.setPlainText(text)
+        self.save_btn.setText(tr("save_md") if fmt == "markdown" else tr("save_as"))
         d, f = tree_core.count_view(self.view_root)
-        self._counts = (d, f, opt.mode == tree_core.MODE_ALL, res.root.size)
+        size = res.root.size
+        if opt.needs_v13_view() and hasattr(self.view_root, "stat_files"):
+            d, f, size = self.view_root.stat_dirs, self.view_root.stat_files, self.view_root.stat_size
+        self._counts = (d, f, opt.mode == tree_core.MODE_ALL, size)
+        if opt.show_stats:
+            self.stats_panel.setText(tr("stats_panel", dirs=d, files=f, size=tree_core.human_size(size)))
+            self.stats_panel.show()
+        else:
+            self.stats_panel.hide()
         self._skip_n = res.skipped
         self.md_info.setText(self._summary())
         self.set_status("scan_done", summary=self._summary())
         self._update_skip()
         self.tree_view.set_tree(self.view_root, keep_collapsed=keep_view)
         self.treemap.set_tree(self.view_root, opt, keep_zoom=keep_view)
+        self.treemap.color_by_type = bool(opt.color_by_type)
         has = True
         for b in (self.copy_btn, self.save_btn, self.png_btn, self.svg_btn):
             b.setEnabled(has)
@@ -727,10 +867,20 @@ class MainWindow(QMainWindow):
     def save_markdown(self):
         if not self.folder or self.view_root is None:
             return
+        fmt = self.output_format()
+        ext = extra.FORMAT_EXT[fmt]
         name = tree_core.default_md_name(self.view_root.name, tr("md_suffix"))
-        path, _ = QFileDialog.getSaveFileName(self, tr("dlg_save_md"), os.path.join(self.default_output_dir(), name),
-                                              "Markdown (*.md)")
+        if ext != "md":
+            name = name[:-3] + "." + ext
+        filters = [("markdown", "filter_markdown"), ("text", "filter_text"), ("json", "filter_json"), ("html", "filter_html")]
+        filters.sort(key=lambda t: t[0] != fmt)
+        path, chosen = QFileDialog.getSaveFileName(self, tr("dlg_save_md") if fmt == "markdown" else tr("dlg_save"),
+                                                   os.path.join(self.default_output_dir(), name),
+                                                   ";;".join(tr(k) for _, k in filters))
         if path:
+            if "." not in os.path.basename(path):
+                pick = next((c for c, k in filters if tr(k) == chosen), fmt)
+                path += "." + extra.FORMAT_EXT[pick]
             self.save_markdown_to(path)
 
     def _export_default(self, ext: str) -> str:

@@ -20,32 +20,36 @@ DARK_TEXT = "#111827"
 
 # 單色系：base 色相，levels 為第 1～5 層的亮度（HLS 的 L）
 _MONO = {
-    "iron": {"hue": 215, "sat": 0.42,
-             "dark": [0.30, 0.345, 0.39, 0.43, 0.47],
-             "light": [0.27, 0.32, 0.37, 0.415, 0.46]},
-    "forest": {"hue": 145, "sat": 0.50,
-               "dark": [0.20, 0.235, 0.27, 0.30, 0.33],
-               "light": [0.19, 0.225, 0.26, 0.29, 0.32]},
-    "sunset": {"hue": 24, "sat": 0.72,
-               "dark": [0.28, 0.315, 0.35, 0.38, 0.405],
-               "light": [0.27, 0.305, 0.34, 0.37, 0.395]},
+    # v1.3：提高飽和度與亮度；levels 為第 1～5 層的亮度（HLS 的 L），sat 為第 1～5 層的飽和度
+    "iron": {"hue": 221,
+             "sat": {"dark": [0.92, 0.90, 0.88, 0.86, 0.84], "light": [0.86, 0.84, 0.82, 0.80, 0.78]},
+             "dark": [0.44, 0.465, 0.49, 0.51, 0.525],
+             "light": [0.45, 0.47, 0.49, 0.51, 0.525]},
+    "forest": {"hue": 145,
+               "sat": {"dark": [0.78, 0.75, 0.72, 0.69, 0.66], "light": [0.72, 0.69, 0.66, 0.63, 0.60]},
+               "dark": [0.40, 0.445, 0.49, 0.535, 0.58],
+               "light": [0.37, 0.415, 0.46, 0.505, 0.55]},
+    # 暖陽：第 1 層亮橘，越往下越偏金黃
+    "sunset": {"hue": [20, 26, 32, 38, 44],
+               "sat": {"dark": [0.96, 0.95, 0.94, 0.93, 0.92], "light": [0.94, 0.93, 0.92, 0.91, 0.90]},
+               "dark": [0.50, 0.535, 0.57, 0.605, 0.64],
+               "light": [0.48, 0.515, 0.55, 0.585, 0.62]},
 }
 
-# 莫蘭迪：低飽和的灰粉、灰綠、灰藍，依第一層資料夾輪流使用，再依層級稍微變淺
+# 莫蘭迪：低飽和的灰粉、灰綠、灰藍，依第一層資料夾輪流使用，再依層級稍微變淺。v1.3 稍微提亮，保留柔和感。
 _MORANDI = {
-    "hues": [(355, 0.20), (105, 0.16), (215, 0.18)],
-    "dark": [0.31, 0.335, 0.36, 0.385, 0.41],
-    "light": [0.30, 0.325, 0.35, 0.375, 0.40],
+    "hues": [(355, 0.26), (105, 0.21), (215, 0.24)],
+    "dark": [0.64, 0.665, 0.69, 0.715, 0.74],
+    "light": [0.62, 0.645, 0.67, 0.695, 0.72],
 }
 
 # 多彩高辨識：Okabe–Ito 色盲友善配色；每個第一層資料夾一種顏色，子項目沿用並依層級變淺。
-# 以原色為基準往白（變淺）或往黑（變深）混合，保留各色原本的飽和度差異（天藍與藍同色相，靠深淺區分）。
+# v1.3：第 1 層直接用原色（鮮豔版）。藍色 #0072B2 配淺字，變淺時會經過對比不足的區間，
+# 因此改從往白混合 0.22 的亮藍開始（配深字）。
 OKABE_ITO = ["#E69F00", "#56B4E9", "#009E73", "#F0E442", "#0072B2", "#D55E00", "#CC79A7"]
 _DISTINCT = {
-    # 深色外觀：亮色配深字
-    "dark": {"start": [0.0, 0.0, 0.0, 0.0, 0.16, 0.0, 0.0], "step": 0.09},
-    # 淺色外觀：深色配淺字
-    "light": {"start": [-0.55, -0.55, -0.42, -0.68, -0.30, -0.38, -0.46], "step": 0.045},
+    "dark": {"start": [0.0, 0.0, 0.0, 0.0, 0.22, 0.0, 0.0], "step": 0.09},
+    "light": {"start": [0.0, 0.0, 0.0, 0.0, 0.22, 0.0, 0.0], "step": 0.06},
 }
 
 _current = DEFAULT_PALETTE
@@ -117,7 +121,8 @@ def folder_fill(level: int, top_index: int = 0, palette: str | None = None, appe
     i = _level_index(level)
     if pal in _MONO:
         d = _MONO[pal]
-        return hsl_hex(d["hue"], d["sat"], d[ap][i])
+        hue = d["hue"][i] if isinstance(d["hue"], list) else d["hue"]
+        return hsl_hex(hue, d["sat"][ap][i], d[ap][i])
     if pal == "morandi":
         hue, sat = _MORANDI["hues"][top_index % len(_MORANDI["hues"])]
         return hsl_hex(hue, sat, _MORANDI[ap][i])
@@ -145,3 +150,98 @@ def root_fill(appearance: str | None = None) -> str:
 
 def border_color(fill: str) -> str:
     return mix(fill, "#000000", 0.25) if theme.current_theme() == "light" else mix(fill, "#FFFFFF", 0.18)
+
+
+# ---------------------------------------------------------------- 檔案類型配色
+# 7 種類型：從目前配色衍生。多彩高辨識直接用 Okabe–Ito；其他配色以該配色的色相為中心，
+# 平均分散色相，讓類型之間容易區分，同時保有配色的味道。
+_TYPE_ORDER = ("video", "image", "document", "archive", "code", "audio", "other")
+_TYPE_BASE_HUE = {"iron": 221, "forest": 145, "sunset": 24, "morandi": 215, "distinct": 221}
+
+
+def category_fill(category: str, palette: str | None = None, appearance: str | None = None) -> str:
+    pal = palette or _current
+    if pal not in PALETTE_IDS:
+        pal = DEFAULT_PALETTE
+    ap = appearance or theme.current_theme()
+    ap = "light" if ap == "light" else "dark"
+    k = _TYPE_ORDER.index(category) if category in _TYPE_ORDER else len(_TYPE_ORDER) - 1
+    if category == "other":
+        return hsl_hex(220, 0.06, 0.62 if ap == "dark" else 0.58)
+    if pal == "distinct":
+        base = ["#E69F00", "#56B4E9", "#009E73", "#F0E442", "#CC79A7", "#D55E00"][k]
+        return shift(base, 0.0 if ap == "dark" else 0.0)
+    hue = (_TYPE_BASE_HUE[pal] + k * 60) % 360
+    sat = 0.55 if pal == "morandi" else 0.78
+    # 黃色系在同樣亮度下較亮，稍微調整亮度讓文字對比一致
+    light = 0.62 if ap == "dark" else 0.58
+    col = hsl_hex(hue, sat, light)
+    # 確保深字對比足夠
+    guard = 0
+    while contrast(col, DARK_TEXT) < 4.5 and guard < 20:
+        light += 0.02
+        col = hsl_hex(hue, sat, light)
+        guard += 1
+    return col
+
+# ---------------------------------------------------------------- 介面強調色
+# 按鈕、選取的分段、勾選框、焦點框、選取底色、分頁底線等介面強調色，跟著目前的圖像配色。
+# 深色外觀用明亮的強調色（配深色字），淺色外觀用較深的強調色（配白色字），
+# 文字對比都 ≥ 4.5:1。
+_ACCENT = {
+    "iron":     {"dark": "#4F8FF7", "light": "#2563EB"},   # 藍
+    "forest":   {"dark": "#22C55E", "light": "#15803D"},   # 綠
+    "sunset":   {"dark": "#FB7A2E", "light": "#C2410C"},   # 橘
+    "morandi":  {"dark": "#8DA0B9", "light": "#5B6F8C"},   # 莫蘭迪灰藍
+    "distinct": {"dark": "#E69F00", "light": "#9A5B00"},   # Okabe–Ito 橘
+}
+
+
+def accent_base(palette: str | None = None, appearance: str | None = None) -> str:
+    pal = palette or _current
+    if pal not in PALETTE_IDS:
+        pal = DEFAULT_PALETTE
+    ap = appearance or theme.current_theme()
+    return _ACCENT[pal]["light" if ap == "light" else "dark"]
+
+
+def accent_text(accent: str) -> str:
+    """強調色上的文字：白字或深字，取對比較高者。"""
+    return "#FFFFFF" if contrast(accent, "#FFFFFF") >= contrast(accent, DARK_TEXT) else DARK_TEXT
+
+
+def ui_accent(palette: str | None = None, appearance: str | None = None) -> dict:
+    """回傳要覆蓋到 theme.C 的介面強調色。"""
+    ap = appearance or theme.current_theme()
+    ap = "light" if ap == "light" else "dark"
+    base = accent_base(palette, ap)
+    text = accent_text(base)
+    # hover / pressed：往文字反方向調整，讓狀態變化看得出來且文字仍清楚
+    toward_dark = text == "#FFFFFF"
+    hover = shift(base, -0.10 if toward_dark else -0.08)
+    pressed = shift(base, -0.18 if toward_dark else -0.16)
+    if contrast(hover, text) < 4.5:
+        hover = base
+    if contrast(pressed, text) < 4.5:
+        pressed = hover
+    bg = theme.palette(ap)
+    surface = bg["surface"]
+    disabled = mix(base, surface, 0.62)
+    dis_text = mix(text, disabled, 0.35)
+    sel = mix(surface, base, 0.30 if ap == "dark" else 0.20)
+    # 選取底色上的一般文字要可讀
+    guard = 0
+    while contrast(sel, bg["text"]) < 4.5 and guard < 20:
+        sel = mix(sel, surface, 0.15)
+        guard += 1
+    return {
+        "primary": base,
+        "primary_hover": hover,
+        "primary_pressed": pressed,
+        "primary_text": text,
+        "border_accent": base,
+        "sel_bg": sel,
+        "primary_disabled": disabled,
+        "primary_disabled_text": dis_text,
+        "scroll_hover": base,
+    }

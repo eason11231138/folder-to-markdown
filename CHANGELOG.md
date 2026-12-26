@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.3 — 2026-12-26
+
+- Interface accent color now follows the selected color palette: the selected display-mode segment, the primary Save button, checked checkboxes, focus borders, selection highlight, the selected tab underline, and scrollbar/spin-box hover. Dark appearance uses a bright accent with dark text; light appearance uses a deeper accent with white text (contrast at least 4.5:1).
+- Fixed the exclude-name list, which was only tall enough for one row and clipped the next item. It now shows at least five rows, sized from the font height, with a scrollbar when needed.
+- Added an application icon (concept A, folder with a tree diagram) for the window and taskbar: `assets/icon.svg`, `assets/icon.ico` (16-256 px), `assets/icon.png`.
+- Brighter color palettes: Iron blue is now a vivid royal blue, Forest a fresh green, Sunset goes from bright orange to golden, and Distinct uses the original vivid Okabe–Ito colors. Depth shading is kept. Morandi stays soft and is slightly brighter. Label colors are still chosen automatically for WCAG AA contrast.
+- Added **Show statistics** (off by default): per-folder file counts and total size in the tree, plus a statistics panel above the output.
+- Added **List the 10 largest files** (off by default).
+- Added output formats: plain text (.txt), JSON (.json, schema `folder-to-markdown/1`), and collapsible self-contained HTML (.html). The format selector defaults to Markdown.
+- Added filters, all off by default: **Apply .gitignore**, **Only include extensions**, **Hide empty folders**.
+- Added **Color by file type** for the treemap, with a legend (off by default).
+- All new options are saved in `config.json` and translated into all five languages. With every new option off, the Markdown output is identical to v1.2.
+- Windows executable: download `folder-to-markdown-v1.3-windows.zip` from GitHub Releases, unzip, and run `folder-to-markdown.exe`. Settings are stored next to the exe, or in `%APPDATA%\folder-to-markdown` if that folder is not writable.
+
 ## v1.2 — 2026-12-26
 
 - Added a **Color palette** option shared by the tree diagram and the treemap, with five palettes: Iron blue (default), Forest, Sunset, Morandi, and Distinct. Each palette has separate colors for the dark and light appearance, and label colors are chosen automatically to keep readable contrast (WCAG AA).

@@ -5,6 +5,7 @@ config.json
 config.json.tmp
 dist/
 build/
+*.spec
 .pytest_cache/
 .venv/
 venv/

@@ -12,7 +12,7 @@ import threading
 from dataclasses import dataclass, field
 from typing import Callable, Iterable, Optional
 
-VERSION = "1.2"
+VERSION = "1.3"
 
 DEFAULT_CONFIG = {
     "mode": "folders",            # "folders" = 只列資料夾；"all" = 資料夾＋檔案
@@ -28,12 +28,23 @@ DEFAULT_CONFIG = {
     "theme": "system",           # dark / light / system
     "export_bg": "current",      # current / dark / light / transparent
     "palette": "iron",           # 圖像配色：iron / forest / sunset / morandi / distinct
+    # v1.3 新增功能，預設全部關閉，行為與 v1.2 相同
+    "show_stats": False,         # 顯示統計：每個資料夾的檔案數與大小
+    "top_files": False,          # 列出最大的 10 個檔案
+    "use_gitignore": False,      # 套用 .gitignore
+    "ext_filter": False,         # 只包含副檔名（開關）
+    "extensions": "",            # 只包含副檔名（清單，例如 pdf, dwg, jpg）
+    "hide_empty": False,         # 隱藏空資料夾
+    "color_by_type": False,      # 方塊圖依檔案類型上色
+    "output_format": "markdown", # markdown / text / json / html
 }
 
 LANGUAGES = ("system", "zh-TW", "zh-CN", "en", "ja", "es")
 THEMES = ("dark", "light", "system")
 EXPORT_BGS = ("current", "dark", "light", "transparent")
 PALETTES = ("iron", "forest", "sunset", "morandi", "distinct")
+OUTPUT_FORMATS = ("markdown", "text", "json", "html")
+TOGGLE_KEYS = ("show_stats", "top_files", "use_gitignore", "ext_filter", "hide_empty", "color_by_type")
 
 MODE_FOLDERS = "folders"
 MODE_ALL = "all"
@@ -74,6 +85,12 @@ def load_config(path: str) -> dict:
         cfg["export_bg"] = "current"
     if cfg["palette"] not in PALETTES:
         cfg["palette"] = "iron"
+    for k in TOGGLE_KEYS:
+        cfg[k] = cfg[k] is True or (isinstance(cfg[k], str) and cfg[k].lower() == "true")
+    if not isinstance(cfg["extensions"], str):
+        cfg["extensions"] = ""
+    if cfg["output_format"] not in OUTPUT_FORMATS:
+        cfg["output_format"] = "markdown"
     return cfg
 
 
@@ -105,6 +122,7 @@ class Node:
     dir_count: int = 0            # 資料夾底下所有子資料夾數
     unreadable: bool = False      # 無法讀取（例如權限不足）
     is_link: bool = False         # 符號連結／Windows 捷徑資料夾：列出但不往下掃描
+    gitignore: object = None      # 掃描時讀到的 .gitignore 規則（extra.GitIgnore），放在根節點
 
     @property
     def dirs(self) -> list:
@@ -208,6 +226,8 @@ def scan(root_path: str, cancel: Optional[threading.Event] = None,
 
     try:
         walk(root)
+        if not_cancelled_load_gitignore(root):
+            pass
     except ScanCancelled:
         result.cancelled = True
     if root.unreadable and not root.children:
@@ -227,13 +247,29 @@ class Options:
     mermaid: bool = False
     mermaid_style: str = "graph"
     mermaid_max_nodes: int = 150
+    show_stats: bool = False
+    top_files: bool = False
+    use_gitignore: bool = False
+    ext_filter: bool = False
+    extensions: str = ""
+    hide_empty: bool = False
+    color_by_type: bool = False
 
     @classmethod
     def from_config(cls, cfg: dict) -> "Options":
         return cls(mode=cfg.get("mode", MODE_FOLDERS), show_size=bool(cfg.get("show_size")),
                    max_depth=int(cfg.get("max_depth", 3)), excludes=list(cfg.get("excludes", [])),
                    mermaid=bool(cfg.get("mermaid")), mermaid_style=cfg.get("mermaid_style", "graph"),
-                   mermaid_max_nodes=int(cfg.get("mermaid_max_nodes", 150)))
+                   mermaid_max_nodes=int(cfg.get("mermaid_max_nodes", 150)),
+                   show_stats=bool(cfg.get("show_stats")), top_files=bool(cfg.get("top_files")),
+                   use_gitignore=bool(cfg.get("use_gitignore")), ext_filter=bool(cfg.get("ext_filter")),
+                   extensions=str(cfg.get("extensions", "")), hide_empty=bool(cfg.get("hide_empty")),
+                   color_by_type=bool(cfg.get("color_by_type")))
+
+    def needs_v13_view(self) -> bool:
+        """有任何會改變結構或統計的新篩選／統計開啟時，使用 v1.3 的檢視樹。"""
+        return bool(self.use_gitignore or self.hide_empty or self.show_stats or self.top_files
+                    or (self.ext_filter and self.extensions.strip()) or self.color_by_type)
 
 
 @dataclass
@@ -250,6 +286,12 @@ class ViewNode:
     hidden_files: int = 0         # 「只列資料夾」模式下未列出的檔案數
     hidden_files_size: int = 0
     src: Optional[Node] = None
+    stat_files: int = 0           # 通過篩選的檔案數（遞迴，不受深度限制）
+    stat_dirs: int = 0
+    stat_size: int = 0
+    category: str = ""            # 檔案類型分類
+    hidden_categories: dict = field(default_factory=dict)   # 「只列資料夾」模式：各類型檔案大小
+    hidden_category_counts: dict = field(default_factory=dict)
 
 
 def build_view(node: Node, opt: Options, depth: int = 0) -> ViewNode:
@@ -513,8 +555,21 @@ def treemap_children(folder: ViewNode, opt: Options, files_label: Optional[str] 
     """方塊圖用的子項目：資料夾＋檔案（「只列資料夾」模式時，直接檔案合併成一個「檔案」方塊）。"""
     kids = [c for c in folder.children if c.size > 0]
     if opt.mode != MODE_ALL and folder.hidden_files and folder.hidden_files_size > 0:
-        kids.append(ViewNode(name=(files_label or DEFAULT_LABELS["files_group"]).format(n=folder.hidden_files), path=folder.path, is_dir=False,
-                             size=folder.hidden_files_size))
+        cats = getattr(folder, "hidden_categories", None) or {}
+        if getattr(opt, "color_by_type", False) and cats:
+            import extra
+            labels = (files_label if isinstance(files_label, dict) else None)
+            for cat in extra.FILE_CATEGORIES:
+                if cats.get(cat, 0) > 0:
+                    n = (getattr(folder, "hidden_category_counts", None) or {}).get(cat, 0)
+                    nm = labels.get(cat, cat) if labels else cat
+                    g = ViewNode(name=nm, path=folder.path, is_dir=False, size=cats[cat])
+                    g.category = cat
+                    kids.append(g)
+        else:
+            label = files_label.get("files_group") if isinstance(files_label, dict) else files_label
+            kids.append(ViewNode(name=(label or DEFAULT_LABELS["files_group"]).format(n=folder.hidden_files), path=folder.path, is_dir=False,
+                                 size=folder.hidden_files_size))
     kids.sort(key=lambda c: (-c.size, c.name.casefold()))
     return kids
 
@@ -542,3 +597,21 @@ def treemap_layout(folder: ViewNode, rect: Rect, opt: Options, levels: int = 2,
 
     place(folder, rect, 1)
     return tiles
+
+
+def not_cancelled_load_gitignore(root: Node) -> bool:
+    """掃描完成後在同一背景執行緒讀取所有 .gitignore（只讀）。"""
+    try:
+        import extra
+        gi = extra.GitIgnore()
+        gi.load(root)
+        root.gitignore = gi
+    except Exception:
+        root.gitignore = None
+    return True
+
+
+def build_view_auto(root: Node, opt: Options):
+    """一律使用 v1.3 檢視樹（會附上統計欄位）；所有新選項關閉時，結構與大小和 v1.2 相同。"""
+    import extra
+    return extra.build_view_v13(root, opt)

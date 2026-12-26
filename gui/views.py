@@ -386,6 +386,7 @@ class TreemapView(QWidget):
         self.hover = None
         self._levels = 2
         self.export_bg_color = ""   # 匯出時暫時指定的背景色；"" = 跟隨外觀，None = 透明
+        self.color_by_type = False
 
     def set_tree(self, view_root, opt, keep_zoom=False):
         old = [n.path for n in self.stack] if keep_zoom else []
@@ -415,8 +416,39 @@ class TreemapView(QWidget):
             self.update()
             self.zoom_changed.emit()
 
+    def _legend_height(self) -> float:
+        return 30.0 if self.color_by_type else 0.0
+
     def _area(self) -> QRectF:
-        return QRectF(self.rect()).adjusted(8, 8, -8, -8)
+        return QRectF(self.rect()).adjusted(8, 8, -8, -8 - self._legend_height())
+
+    def _files_label(self):
+        if self.color_by_type:
+            import extra
+            d = {c: tr("cat_" + c) for c in extra.FILE_CATEGORIES}
+            d["files_group"] = tr("files_group")
+            return d
+        return tr("files_group")
+
+    def _paint_legend(self, p: QPainter):
+        import extra
+        cats = list(extra.FILE_CATEGORIES)
+        y = self.height() - 8 - self._legend_height() + 6
+        f = theme.ui_font(11)
+        p.setFont(f)
+        fm = QFontMetricsF(f)
+        widths = [18 + fm.horizontalAdvance(tr("cat_" + c)) + 14 for c in cats]
+        total = sum(widths)
+        avail = self.width() - 16
+        scale = min(1.0, avail / total) if total else 1.0
+        x = 8 + max(0.0, (avail - total * scale)) / 2
+        for c, w in zip(cats, widths):
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(palettes.category_fill(c)))
+            p.drawRoundedRect(QRectF(x, y + 3, 12, 12), 2, 2)
+            p.setPen(QColor(C["text"]))
+            p.drawText(QRectF(x + 16, y, w * scale, 18), Qt.AlignmentFlag.AlignVCenter, tr("cat_" + c))
+            x += w * scale
 
     def paintEvent(self, e):
         p = QPainter(self)
@@ -435,7 +467,7 @@ class TreemapView(QWidget):
             return
         a = self._area()
         self.tiles = tree_core.treemap_layout(cur, tree_core.Rect(a.x(), a.y(), a.width(), a.height()),
-                                              self.opt, levels=self._levels, files_label=tr("files_group"))
+                                              self.opt, levels=self._levels, files_label=self._files_label())
         if not self.tiles:
             p.setPen(QColor(C["text_muted"]))
             p.setFont(theme.ui_font(14))
@@ -443,6 +475,8 @@ class TreemapView(QWidget):
             return
         for t in self.tiles:
             self._paint_tile(p, t)
+        if self.color_by_type:
+            self._paint_legend(p)
         p.end()
 
     def _paint_tile(self, p: QPainter, t):
@@ -451,6 +485,10 @@ class TreemapView(QWidget):
             return
         if t.node.is_dir:
             col = QColor(palettes.folder_fill(self._abs_level(t), self._top_index(t)))
+        elif self.color_by_type:
+            import extra
+            cat = getattr(t.node, "category", "") or extra.file_category(t.node.name)
+            col = QColor(palettes.category_fill(cat))
         else:
             col = QColor(palettes.file_fill())
         if t is self.hover:
