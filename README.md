@@ -8,22 +8,22 @@ Turn a folder's structure into Markdown, and view it as a diagram.
 
 ## Features
 
-- Drag a folder onto the window, or click **選擇資料夾** (Choose folder). The preview updates whenever an option changes.
+- Drag a folder onto the window, or click **Choose folder**. The preview updates whenever an option changes.
 - Scanning runs in the background and can be cancelled, so the window stays responsive even for large folders or network drives.
 - Read-only: the scanned folder is never modified.
-- Two display modes: **只列資料夾** (folders only, default) or **資料夾＋檔案** (folders and files).
+- Two display modes: **Folders only** (default) or **Folders and files**.
 - Options: show file sizes (files mode only), maximum depth (default 3, 0 = unlimited), and an exclude list with wildcards (`*`, `?`). Defaults: `.git`, `__pycache__`, `node_modules`, `.DS_Store`, `Thumbs.db`, `desktop.ini`.
-- **Markdown** tab: a tree drawn with box-drawing characters inside a fenced code block, optionally followed by a Mermaid diagram (`graph LR` or `mindmap`). Save as `.md` (default name `<folder>_結構.md`) or copy to the clipboard.
-- **圖像** (Diagram) tab:
-  - **樹狀圖** (tree diagram): left-to-right node-link diagram. Click a folder to collapse or expand it, scroll to zoom, drag to pan. Export as PNG or SVG.
-  - **方塊圖** (treemap): squarified treemap where block area represents disk usage. Hover for path and size, click a folder block to zoom in, use the breadcrumb to go back. Export as PNG.
+- **Markdown** tab: a tree drawn with box-drawing characters inside a fenced code block, optionally followed by a Mermaid diagram (`graph LR` or `mindmap`). Save as `.md` (default name `<folder>_structure.md`) or copy to the clipboard.
+- **Diagram** tab:
+  - **Tree diagram**: left-to-right node-link diagram. Click a folder to collapse or expand it, scroll to zoom, drag to pan. Export as PNG or SVG.
+  - **Treemap**: squarified treemap where block area represents disk usage. Hover for path and size, click a folder block to zoom in, use the breadcrumb to go back. Export as PNG.
 - Folders that cannot be read (for example, permission denied) are skipped and counted in the status bar.
 - Options are saved to `config.json` next to the app.
-- **Languages:** 繁體中文, 简体中文, English, 日本語, Español. The default follows the system language; change it under **語言 / Language**. Switching applies immediately.
+- **Languages:** 繁體中文, 简体中文, English, 日本語, Español. The default follows the system language; change it under **Language**. Switching applies immediately.
 - **Appearance:** Dark (the original iron gray), Light, or Follow system. Tree diagram and treemap colors follow the theme.
 - **Image export background:** match the current appearance, Dark, Light, or Transparent (PNG and SVG).
 
-| Tree diagram (English, dark) | Treemap (繁體中文, light) |
+| Tree diagram (English, dark) | Treemap (Traditional Chinese, light) |
 | --- | --- |
 | ![Tree diagram](docs/06_en_dark_tree.png) | ![Treemap](docs/07_zhTW_light_treemap.png) |
 
