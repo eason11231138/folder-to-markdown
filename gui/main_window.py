@@ -13,11 +13,12 @@ from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComb
                                QVBoxLayout, QWidget)
 
 import tree_core
+from gui import theme
+from gui.i18n import LANGUAGES, NATIVE_NAMES, resolve, set_language, tr
 from gui.views import TreeDiagramView, TreemapView
 
 APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CONFIG_PATH = os.path.join(APP_DIR, "config.json")
-EMPTY_HINT = "將資料夾拖曳至此，或按「選擇資料夾」"
 
 
 class _ScanWorker(QObject):
@@ -78,7 +79,12 @@ class MainWindow(QMainWindow):
         self._token = 0
         self._threads: list = []
         self.scan_thread_ids: list = []   # 測試用：記錄掃描實際執行的執行緒
-        self.setWindowTitle(f"資料夾結構轉 Markdown v{tree_core.VERSION}")
+        self._status = ("ready", {})      # 狀態列目前的文字（key, 參數），切換語言時重新翻譯
+        self._skip_n = 0
+        self._scan_error = ""
+        set_language(resolve(self.cfg.get("language", "system")))
+        self.theme_name = theme.resolve_theme(self.cfg.get("theme", "system"))
+        theme.set_theme(self.theme_name)
         self.setAcceptDrops(True)
         w, h = (self.cfg.get("window") or [1280, 800])[:2]
         self.resize(int(w), int(h))
@@ -88,7 +94,10 @@ class MainWindow(QMainWindow):
         self._save_timer.timeout.connect(self.save_settings)
         self._build()
         self._apply_config_to_widgets()
+        self.retranslate()
+        self.apply_theme()
         self._refresh()
+        self._watch_system_theme()
 
     # ------------------------------------------------------------ UI
     def _build(self):
@@ -104,22 +113,22 @@ class MainWindow(QMainWindow):
         tl = QHBoxLayout(top)
         tl.setContentsMargins(16, 10, 16, 10)
         tl.setSpacing(10)
-        brand = QLabel("資料夾結構轉 Markdown")
-        brand.setObjectName("Brand")
-        tl.addWidget(brand)
+        self.brand = QLabel()
+        self.brand.setObjectName("Brand")
+        tl.addWidget(self.brand)
         tl.addSpacing(12)
-        self.pick_btn = _button("選擇資料夾")
+        self.pick_btn = _button("")
         self.pick_btn.clicked.connect(self.choose_folder)
         tl.addWidget(self.pick_btn)
-        self.path_label = QLabel("尚未選擇資料夾")
+        self.path_label = QLabel()
         self.path_label.setObjectName("Path")
         self.path_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         tl.addWidget(self.path_label, 1)
-        self.rescan_btn = _button("重新掃描", small=True)
+        self.rescan_btn = _button("", small=True)
         self.rescan_btn.clicked.connect(self.rescan)
         self.rescan_btn.setEnabled(False)
         tl.addWidget(self.rescan_btn)
-        self.cancel_btn = _button("取消掃描", small=True)
+        self.cancel_btn = _button("", small=True)
         self.cancel_btn.clicked.connect(self.cancel_scan)
         self.cancel_btn.hide()
         tl.addWidget(self.cancel_btn)
@@ -136,7 +145,7 @@ class MainWindow(QMainWindow):
         bottom.setObjectName("BottomBar")
         bl = QHBoxLayout(bottom)
         bl.setContentsMargins(16, 6, 16, 6)
-        self.status = QLabel("就緒")
+        self.status = QLabel()
         self.status.setObjectName("Status")
         bl.addWidget(self.status, 1)
         self.skip_label = QLabel("")
@@ -152,71 +161,111 @@ class MainWindow(QMainWindow):
     def _build_sidebar(self):
         side = QFrame()
         side.setObjectName("Sidebar")
-        side.setFixedWidth(272)
+        side.setMinimumWidth(272)
+        side.setMaximumWidth(380)
         sl = QVBoxLayout(side)
         sl.setContentsMargins(16, 16, 16, 16)
         sl.setSpacing(8)
 
-        sl.addWidget(self._section("顯示模式"))
-        seg, self.mode_btns, self.mode_group = _segment(["只列資料夾", "資料夾＋檔案"])
+        self.sec_mode = self._section("")
+        sl.addWidget(self.sec_mode)
+        seg, self.mode_btns, self.mode_group = _segment(["", ""])
         self.mode_group.idClicked.connect(lambda _i: self._options_changed())
         sl.addWidget(seg)
-        self.size_check = QCheckBox("顯示檔案大小")
+        self.size_check = QCheckBox()
         self.size_check.toggled.connect(lambda _c: self._options_changed())
         sl.addWidget(self.size_check)
         sl.addSpacing(8)
 
-        sl.addWidget(self._section("最多往下幾層"))
+        self.sec_depth = self._section("")
+        sl.addWidget(self.sec_depth)
         row = QHBoxLayout()
         self.depth_spin = QSpinBox()
         self.depth_spin.setRange(0, 99)
-        self.depth_spin.setSpecialValueText("不限")
+        
         self.depth_spin.valueChanged.connect(lambda _v: self._options_changed())
         row.addWidget(self.depth_spin)
-        hint = QLabel("0 表示不限")
+        hint = QLabel()
+        self.depth_hint = hint
         hint.setObjectName("Hint")
         row.addWidget(hint)
         row.addStretch(1)
         sl.addLayout(row)
         sl.addSpacing(8)
 
-        sl.addWidget(self._section("排除名稱"))
+        self.sec_excludes = self._section("")
+        sl.addWidget(self.sec_excludes)
         self.exclude_list = QListWidget()
         self.exclude_list.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
-        self.exclude_list.setToolTip("支援萬用字元，例如 *.tmp")
+        
         sl.addWidget(self.exclude_list, 1)
         add_row = QHBoxLayout()
         self.exclude_edit = QLineEdit()
-        self.exclude_edit.setPlaceholderText("名稱或萬用字元，例如 *.tmp")
+        
         self.exclude_edit.returnPressed.connect(self.add_exclude)
         add_row.addWidget(self.exclude_edit, 1)
-        add_btn = _button("新增", small=True)
+        add_btn = _button("", small=True)
+        self.add_btn = add_btn
         add_btn.clicked.connect(self.add_exclude)
         add_row.addWidget(add_btn)
         sl.addLayout(add_row)
         rm_row = QHBoxLayout()
-        rm_btn = _button("移除選取", small=True)
+        rm_btn = _button("", small=True)
+        self.rm_btn = rm_btn
         rm_btn.clicked.connect(self.remove_exclude)
         rm_row.addWidget(rm_btn)
-        reset_btn = _button("還原預設", small=True)
+        reset_btn = _button("", small=True)
+        self.reset_btn = reset_btn
         reset_btn.clicked.connect(self.reset_excludes)
         rm_row.addWidget(reset_btn)
         rm_row.addStretch(1)
         sl.addLayout(rm_row)
-        ex_hint = QLabel("支援萬用字元 * 與 ?，不分大小寫")
+        ex_hint = QLabel()
+        ex_hint.setWordWrap(True)
+        self.ex_hint = ex_hint
         ex_hint.setObjectName("Hint")
         sl.addWidget(ex_hint)
         sl.addSpacing(8)
 
         sl.addWidget(self._section("Markdown"))
-        self.mermaid_check = QCheckBox("附加 Mermaid 圖")
+        self.mermaid_check = QCheckBox()
         self.mermaid_check.toggled.connect(self._mermaid_toggled)
         sl.addWidget(self.mermaid_check)
         self.mermaid_style = QComboBox()
-        self.mermaid_style.addItem("graph LR（左至右）", "graph")
-        self.mermaid_style.addItem("mindmap（心智圖）", "mindmap")
+        self.mermaid_style.addItem("", "graph")
+        self.mermaid_style.addItem("", "mindmap")
         self.mermaid_style.currentIndexChanged.connect(lambda _i: self._options_changed())
         sl.addWidget(self.mermaid_style)
+        sl.addSpacing(8)
+
+        # 語言／外觀／匯出背景
+        self.sec_language = self._section("")
+        sl.addWidget(self.sec_language)
+        self.lang_combo = QComboBox()
+        self.lang_combo.addItem("", "system")
+        for code in LANGUAGES:
+            self.lang_combo.addItem(NATIVE_NAMES[code], code)
+        self.lang_combo.currentIndexChanged.connect(self._language_changed)
+        sl.addWidget(self.lang_combo)
+        row2 = QHBoxLayout()
+        col_a = QVBoxLayout()
+        col_a.setSpacing(4)
+        self.sec_appearance = self._section("")
+        col_a.addWidget(self.sec_appearance)
+        self.theme_combo = QComboBox()
+        for code in ("dark", "light", "system"):
+            self.theme_combo.addItem("", code)
+        self.theme_combo.currentIndexChanged.connect(self._theme_changed)
+        col_a.addWidget(self.theme_combo)
+        row2.addLayout(col_a, 1)
+        sl.addLayout(row2)
+        self.sec_export_bg = self._section("")
+        sl.addWidget(self.sec_export_bg)
+        self.bg_combo = QComboBox()
+        for code in ("current", "dark", "light", "transparent"):
+            self.bg_combo.addItem("", code)
+        self.bg_combo.currentIndexChanged.connect(self._export_bg_changed)
+        sl.addWidget(self.bg_combo)
         return side
 
     def _build_content(self):
@@ -224,7 +273,7 @@ class MainWindow(QMainWindow):
         wl = QVBoxLayout(wrap)
         wl.setContentsMargins(16, 8, 16, 12)
         self.stack = QStackedWidget()
-        empty = QLabel(EMPTY_HINT)
+        empty = QLabel()
         empty.setObjectName("Empty")
         empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.empty_label = empty
@@ -244,10 +293,10 @@ class MainWindow(QMainWindow):
         self.md_info = QLabel("")
         self.md_info.setObjectName("Hint")
         mrow.addWidget(self.md_info, 1)
-        self.copy_btn = _button("複製到剪貼簿")
+        self.copy_btn = _button("")
         self.copy_btn.clicked.connect(self.copy_markdown)
         mrow.addWidget(self.copy_btn)
-        self.save_btn = _button("另存 .md", kind="primary")
+        self.save_btn = _button("", kind="primary")
         self.save_btn.clicked.connect(self.save_markdown)
         mrow.addWidget(self.save_btn)
         ml.addLayout(mrow)
@@ -259,7 +308,7 @@ class MainWindow(QMainWindow):
         il.setContentsMargins(0, 10, 0, 0)
         il.setSpacing(8)
         trow = QHBoxLayout()
-        seg2, self.img_btns, self.img_group = _segment(["樹狀圖", "方塊圖"])
+        seg2, self.img_btns, self.img_group = _segment(["", ""])
         self.img_group.idClicked.connect(self._image_view_changed)
         trow.addWidget(seg2)
         trow.addSpacing(8)
@@ -269,19 +318,19 @@ class MainWindow(QMainWindow):
         self.crumb_lay.setSpacing(0)
         trow.addWidget(self.crumb_box)
         trow.addStretch(1)
-        self.expand_btn = _button("全部展開", small=True)
+        self.expand_btn = _button("", small=True)
         self.expand_btn.clicked.connect(lambda: self.tree_view.expand_all())
         trow.addWidget(self.expand_btn)
-        self.collapse_btn = _button("全部收合", small=True)
+        self.collapse_btn = _button("", small=True)
         self.collapse_btn.clicked.connect(lambda: self.tree_view.collapse_all())
         trow.addWidget(self.collapse_btn)
-        self.fit_btn = _button("符合視窗", small=True)
+        self.fit_btn = _button("", small=True)
         self.fit_btn.clicked.connect(lambda: self.tree_view.fit())
         trow.addWidget(self.fit_btn)
-        self.png_btn = _button("匯出 PNG", small=True)
+        self.png_btn = _button("", small=True)
         self.png_btn.clicked.connect(self.export_png)
         trow.addWidget(self.png_btn)
-        self.svg_btn = _button("匯出 SVG", small=True)
+        self.svg_btn = _button("", small=True)
         self.svg_btn.clicked.connect(self.export_svg)
         trow.addWidget(self.svg_btn)
         il.addLayout(trow)
@@ -296,10 +345,136 @@ class MainWindow(QMainWindow):
         self.img_hint = QLabel("")
         self.img_hint.setObjectName("Hint")
         il.addWidget(self.img_hint)
-        self.tabs.addTab(img, "圖像")
+        self.tabs.addTab(img, "")
         self.stack.addWidget(self.tabs)
         wl.addWidget(self.stack, 1)
         return wrap
+
+
+    # ------------------------------------------------------------ language / theme
+    @staticmethod
+    def _md_labels() -> dict:
+        return {"unreadable": tr("md_unreadable"), "mermaid_truncated": tr("mermaid_truncated"),
+                "md_suffix": tr("md_suffix"), "files_group": tr("files_group")}
+
+    def set_status(self, key: str, **kw):
+        self._status = (key, kw)
+        self.status.setText(tr(key, **kw))
+
+    def _summary(self) -> str:
+        c = getattr(self, "_counts", None)
+        if not c:
+            return ""
+        d, f, files_mode, size = c
+        parts = [tr("folders_n", n=d)]
+        if files_mode:
+            parts.append(tr("files_n", n=f))
+        parts.append(tr("total_size", size=tree_core.human_size(size)))
+        return tr("sep").join(parts)
+
+    def _update_skip(self):
+        self.skip_label.setText(tr("skipped_n", n=self._skip_n) if self._skip_n else "")
+
+    def retranslate(self):
+        """依目前語言重新設定所有介面文字。"""
+        title = f"{tr('app_title')} v{tree_core.VERSION}"
+        self.setWindowTitle(title)
+        self.brand.setText(tr("app_title"))
+        self.pick_btn.setText(tr("choose_folder"))
+        if not self.folder:
+            self.path_label.setText(tr("no_folder"))
+        self.rescan_btn.setText(tr("rescan"))
+        self.cancel_btn.setText(tr("cancel_scan"))
+        self.sec_mode.setText(tr("display_mode"))
+        self.mode_btns[0].setText(tr("folders_only"))
+        self.mode_btns[1].setText(tr("folders_files"))
+        self.size_check.setText(tr("show_size"))
+        self.sec_depth.setText(tr("max_depth"))
+        self.depth_spin.setSpecialValueText(tr("unlimited"))
+        self.depth_hint.setText(tr("depth_hint"))
+        self.sec_excludes.setText(tr("excludes"))
+        self.exclude_list.setToolTip(tr("exclude_tip"))
+        self.exclude_edit.setPlaceholderText(tr("exclude_placeholder"))
+        self.add_btn.setText(tr("add"))
+        self.rm_btn.setText(tr("remove_selected"))
+        self.reset_btn.setText(tr("reset_defaults"))
+        self.ex_hint.setText(tr("wildcard_hint"))
+        self.mermaid_check.setText(tr("append_mermaid"))
+        self.mermaid_style.setItemText(0, tr("mermaid_graph"))
+        self.mermaid_style.setItemText(1, tr("mermaid_mindmap"))
+        self.sec_language.setText(tr("language"))
+        self.lang_combo.setItemText(0, tr("follow_system"))
+        self.sec_appearance.setText(tr("appearance"))
+        for i, key in enumerate(("theme_dark", "theme_light", "follow_system")):
+            self.theme_combo.setItemText(i, tr(key))
+        self.sec_export_bg.setText(tr("export_bg"))
+        for i, key in enumerate(("bg_current", "theme_dark", "theme_light", "bg_transparent")):
+            self.bg_combo.setItemText(i, tr(key))
+        self.empty_label.setText(tr("empty_hint"))
+        self.tabs.setTabText(0, "Markdown")
+        self.tabs.setTabText(1, tr("tab_diagram"))
+        self.copy_btn.setText(tr("copy"))
+        self.save_btn.setText(tr("save_md"))
+        self.img_btns[0].setText(tr("tree_diagram"))
+        self.img_btns[1].setText(tr("treemap"))
+        self.expand_btn.setText(tr("expand_all"))
+        self.collapse_btn.setText(tr("collapse_all"))
+        self.fit_btn.setText(tr("fit"))
+        self.png_btn.setText(tr("export_png"))
+        self.svg_btn.setText(tr("export_svg"))
+        self._image_view_changed(self.img_stack.currentIndex(), save=False)
+        self.status.setText(tr(*self._status[:1], **self._status[1]))
+        self._update_skip()
+        if self.scan_result is not None and self.view_root is not None:
+            self.md_info.setText(self._summary())
+            if self._status[0] == "scan_done":
+                self.set_status("scan_done", summary=self._summary())
+        # 樹狀圖節點的提示文字在建立節點時產生，重新建立以套用語言
+        if self.tree_view.view_root is not None:
+            self.tree_view.rebuild(fit=False)
+        self.treemap.update()
+
+    def set_language_choice(self, choice: str):
+        idx = self.lang_combo.findData(choice)
+        if idx >= 0:
+            self.lang_combo.setCurrentIndex(idx)
+
+    def _language_changed(self, _i=0):
+        set_language(resolve(self.lang_combo.currentData() or "system"))
+        self.retranslate()
+        self._refresh(keep_view=True)
+        self.save_settings()
+
+    def apply_theme(self):
+        theme.set_theme(self.theme_name)
+        app = QGuiApplication.instance()
+        if app is not None:
+            app.setStyleSheet(theme.qss())
+        self.tree_view.viewport().update()
+        self.treemap.update()
+        if self.tree_view.view_root is not None:
+            self.tree_view.rebuild(fit=False)
+
+    def _theme_changed(self, _i=0):
+        self.theme_name = theme.resolve_theme(self.theme_combo.currentData() or "system")
+        self.apply_theme()
+        self.save_settings()
+
+    def _export_bg_changed(self, _i=0):
+        self.save_settings()
+
+    def _watch_system_theme(self):
+        try:
+            hints = QGuiApplication.styleHints()
+            if hasattr(hints, "colorSchemeChanged"):
+                hints.colorSchemeChanged.connect(self._system_theme_changed)
+        except Exception:
+            pass
+
+    def _system_theme_changed(self, *_a):
+        if (self.theme_combo.currentData() or "system") == "system":
+            self.theme_name = theme.resolve_theme("system")
+            self.apply_theme()
 
     # ------------------------------------------------------------ settings
     def _apply_config_to_widgets(self):
@@ -314,6 +489,11 @@ class MainWindow(QMainWindow):
         self.mermaid_check.setChecked(bool(self.cfg["mermaid"]))
         self.mermaid_style.setCurrentIndex(0 if self.cfg["mermaid_style"] == "graph" else 1)
         self.img_btns[0 if self.cfg["image_view"] == "tree" else 1].setChecked(True)
+        for combo, key in ((self.lang_combo, "language"), (self.theme_combo, "theme"), (self.bg_combo, "export_bg")):
+            combo.blockSignals(True)
+            idx = combo.findData(self.cfg.get(key))
+            combo.setCurrentIndex(max(0, idx))
+            combo.blockSignals(False)
         for w in widgets:
             w.blockSignals(False)
         self._sync_enabled()
@@ -339,7 +519,10 @@ class MainWindow(QMainWindow):
         o = self.options()
         self.cfg.update(mode=o.mode, show_size=o.show_size, max_depth=o.max_depth, excludes=o.excludes,
                         mermaid=o.mermaid, mermaid_style=o.mermaid_style,
-                        image_view="treemap" if self.img_btns[1].isChecked() else "tree")
+                        image_view="treemap" if self.img_btns[1].isChecked() else "tree",
+                        language=self.lang_combo.currentData() or "system",
+                        theme=self.theme_combo.currentData() or "system",
+                        export_bg=self.bg_combo.currentData() or "current")
         tree_core.save_config(self.config_path, self.cfg)
 
     def _options_changed(self):
@@ -379,8 +562,7 @@ class MainWindow(QMainWindow):
         for b in (self.expand_btn, self.collapse_btn, self.fit_btn, self.svg_btn):
             b.setVisible(tree)
         self.crumb_box.setVisible(not tree)
-        self.img_hint.setText("點選資料夾節點可收合或展開；滾輪縮放，拖曳平移" if tree
-                              else "方塊大小代表佔用空間；點選資料夾方塊可放大，點選上方路徑可返回")
+        self.img_hint.setText(tr("hint_tree") if tree else tr("hint_treemap"))
         if not tree:
             self._update_crumbs()
         if save:
@@ -406,14 +588,14 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------ folder / scan
     def choose_folder(self):
         start = self.folder or os.path.expanduser("~")
-        path = QFileDialog.getExistingDirectory(self, "選擇資料夾", start)
+        path = QFileDialog.getExistingDirectory(self, tr("choose_folder"), start)
         if path:
             self.open_folder(path)
 
     def open_folder(self, path: str):
         path = os.path.abspath(path)
         if not os.path.isdir(path):
-            self.status.setText("請選擇資料夾，而非檔案")
+            self.set_status("choose_folder_not_file")
             return
         self.folder = path
         self.path_label.setText(path)
@@ -443,17 +625,17 @@ class MainWindow(QMainWindow):
         thread.finished.connect(lambda t=thread: self._threads.remove(t) if t in self._threads else None)
         self._thread, self._worker = thread, worker
         self.cancel_btn.show()
-        self.status.setText("掃描中…")
+        self.set_status("scanning")
         thread.start()
 
     def cancel_scan(self):
         if self._cancel is not None:
             self._cancel.set()
-        self.status.setText("正在取消掃描…")
+        self.set_status("cancelling")
 
     def _on_progress(self, n: int):
         if self._thread is not None and self.sender() is self._worker:
-            self.status.setText(f"掃描中… 已讀取 {n} 個項目")
+            self.set_status("scanning_n", n=n)
 
     def _on_scanned(self, res: tree_core.ScanResult, token: int):
         self.scan_thread_ids.append(int(QThread.currentThreadId()) if hasattr(QThread, "currentThreadId") else 0)
@@ -461,12 +643,13 @@ class MainWindow(QMainWindow):
             return
         self.cancel_btn.hide()
         if res.cancelled:
-            self.status.setText("掃描已取消")
+            self.set_status("scan_cancelled")
             return
         if res.root is None or res.error:
             self.scan_result = None
             self.view_root = None
-            self.status.setText(res.error or "無法讀取資料夾")
+            self._scan_error = res.error or "cannot_read"
+            self.set_status("cannot_read")
             self._refresh()
             return
         self.scan_result = res
@@ -485,16 +668,14 @@ class MainWindow(QMainWindow):
         self.stack.setCurrentIndex(1)
         opt = self.options()
         self.view_root = tree_core.build_view(res.root, opt)
-        md = tree_core.render_markdown(self.view_root, opt)
+        md = tree_core.render_markdown(self.view_root, opt, self._md_labels())
         self.md_view.setPlainText(md)
         d, f = tree_core.count_view(self.view_root)
-        parts = [f"{d} 個資料夾"]
-        if opt.mode == tree_core.MODE_ALL:
-            parts.append(f"{f} 個檔案")
-        parts.append(f"總大小 {tree_core.human_size(res.root.size)}")
-        self.md_info.setText("・".join(parts))
-        self.status.setText(f"掃描完成：{'・'.join(parts)}")
-        self.skip_label.setText(f"略過 {res.skipped} 個無法讀取的資料夾" if res.skipped else "")
+        self._counts = (d, f, opt.mode == tree_core.MODE_ALL, res.root.size)
+        self._skip_n = res.skipped
+        self.md_info.setText(self._summary())
+        self.set_status("scan_done", summary=self._summary())
+        self._update_skip()
         self.tree_view.set_tree(self.view_root, keep_collapsed=keep_view)
         self.treemap.set_tree(self.view_root, opt, keep_zoom=keep_view)
         has = True
@@ -504,7 +685,7 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------ output
     def copy_markdown(self):
         QGuiApplication.clipboard().setText(self.markdown_text())
-        self.status.setText("已複製到剪貼簿")
+        self.set_status("copied")
 
     def default_output_dir(self) -> str:
         # 預設存在所選資料夾的上一層，避免輸出檔出現在結構裡
@@ -514,47 +695,48 @@ class MainWindow(QMainWindow):
         try:
             with open(path, "w", encoding="utf-8", newline="\n") as fh:
                 fh.write(self.markdown_text())
-            self.status.setText(f"已儲存：{path}")
+            self.set_status("saved", path=path)
             return True
         except OSError as e:
-            self.status.setText(f"儲存失敗：{e.strerror or e}")
+            self.set_status("save_failed", error=e.strerror or str(e))
             return False
 
     def save_markdown(self):
         if not self.folder or self.view_root is None:
             return
-        name = tree_core.default_md_name(self.view_root.name)
-        path, _ = QFileDialog.getSaveFileName(self, "另存 .md", os.path.join(self.default_output_dir(), name),
+        name = tree_core.default_md_name(self.view_root.name, tr("md_suffix"))
+        path, _ = QFileDialog.getSaveFileName(self, tr("dlg_save_md"), os.path.join(self.default_output_dir(), name),
                                               "Markdown (*.md)")
         if path:
             self.save_markdown_to(path)
 
     def _export_default(self, ext: str) -> str:
         base = self.view_root.name if self.view_root else "folder"
-        kind = "方塊圖" if self.img_btns[1].isChecked() else "樹狀圖"
+        kind = tr("treemap") if self.img_btns[1].isChecked() else tr("tree_diagram")
         return os.path.join(self.default_output_dir(), f"{base}_{kind}.{ext}")
 
     def export_png_to(self, path: str) -> bool:
-        ok = self.treemap.export_png(path) if self.img_btns[1].isChecked() else self.tree_view.export_png(path)
-        self.status.setText(f"已匯出：{path}" if ok else "匯出失敗")
+        bg = self.cfg.get("export_bg", "current")
+        ok = self.treemap.export_png(path, bg=bg) if self.img_btns[1].isChecked() else self.tree_view.export_png(path, bg=bg)
+        self.set_status("exported", path=path) if ok else self.set_status("export_failed")
         return ok
 
     def export_svg_to(self, path: str) -> bool:
-        ok = self.tree_view.export_svg(path)
-        self.status.setText(f"已匯出：{path}" if ok else "匯出失敗")
+        ok = self.tree_view.export_svg(path, bg=self.cfg.get("export_bg", "current"))
+        self.set_status("exported", path=path) if ok else self.set_status("export_failed")
         return ok
 
     def export_png(self):
         if self.view_root is None:
             return
-        path, _ = QFileDialog.getSaveFileName(self, "匯出 PNG", self._export_default("png"), "PNG 圖檔 (*.png)")
+        path, _ = QFileDialog.getSaveFileName(self, tr("dlg_export_png"), self._export_default("png"), tr("filter_png"))
         if path:
             self.export_png_to(path)
 
     def export_svg(self):
         if self.view_root is None:
             return
-        path, _ = QFileDialog.getSaveFileName(self, "匯出 SVG", self._export_default("svg"), "SVG 圖檔 (*.svg)")
+        path, _ = QFileDialog.getSaveFileName(self, tr("dlg_export_svg"), self._export_default("svg"), tr("filter_svg"))
         if path:
             self.export_svg_to(path)
 

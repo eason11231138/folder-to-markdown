@@ -7,7 +7,7 @@ import sys
 
 from PySide6.QtGui import QFont, QFontDatabase
 
-C = {
+DARK = {
     "canvas": "#22252A",
     "sidebar": "#1A1D21",
     "surface": "#2A2E35",
@@ -24,11 +24,106 @@ C = {
     "danger": "#FCA5A5",
     "warning": "#FBBF24",
     "success": "#4ADE80",
+    "btn_hover": "#3B414C",
+    "btn_hover_border": "#4A5160",
+    "disabled": "#6B7382",
+    "primary_disabled": "#2E4468",
+    "primary_disabled_text": "#9FB3D1",
+    "scroll": "#4A5160",
+    "link": "#4A5160",
+    "input": "#333842",
 }
 
-# 方塊圖用的資料夾色階（由深到淺，依層級）
-TILE_COLORS = ["#2F4A73", "#365684", "#3D6296", "#456DA6"]
+# 淺色：白底面板＋淺灰畫布，文字對比符合 WCAG AA（一般文字 ≥ 4.5:1）
+LIGHT = {
+    "canvas": "#F5F6F8",
+    "sidebar": "#FFFFFF",
+    "surface": "#FFFFFF",
+    "hover": "#EEF1F5",
+    "border": "#D9DDE3",
+    "border_accent": "#2563EB",
+    "text": "#1F2328",
+    "text_body": "#4B5563",
+    "text_muted": "#5F6875",
+    "primary": "#2563EB",
+    "primary_hover": "#1D4ED8",
+    "primary_pressed": "#1E40AF",
+    "sel_bg": "#DCE7FB",
+    "danger": "#B91C1C",
+    "warning": "#92400E",
+    "success": "#15803D",
+    "btn_hover": "#E3E8EF",
+    "btn_hover_border": "#C3C9D2",
+    "disabled": "#9CA3AF",
+    "primary_disabled": "#BFDBFE",
+    "primary_disabled_text": "#FFFFFF",
+    "scroll": "#C3C9D2",
+    "link": "#9AA3B2",
+    "input": "#FFFFFF",
+}
+
+PALETTES = {"dark": DARK, "light": LIGHT}
+
+# 目前使用中的顏色（就地更新，其他模組以 from gui.theme import C 取得的仍是同一個 dict）
+C = dict(DARK)
+_current = "dark"
+
+# 方塊圖色階：深藍色塊配淺色文字，深色與淺色外觀都清楚
+TILE_COLORS = ["#2F4A73", "#365684", "#3D6296", "#3C6194"]
 FILE_TILE = "#3A404B"
+TILE_TEXT = "#F1F3F5"
+TILE_TEXT_BODY = "#E5E7EB"
+TILE_TEXT_MUTED = "#E5E7EB"
+
+
+def current_theme() -> str:
+    return _current
+
+
+def palette(name: str) -> dict:
+    return PALETTES.get(name, DARK)
+
+
+def set_theme(name: str) -> None:
+    global _current
+    _current = "light" if name == "light" else "dark"
+    C.clear()
+    C.update(PALETTES[_current])
+
+
+def system_prefers_light():
+    """系統是否使用淺色。無法判斷時回傳 None。"""
+    try:
+        from PySide6.QtCore import Qt
+        from PySide6.QtGui import QGuiApplication
+        hints = QGuiApplication.styleHints()
+        if hasattr(hints, "colorScheme"):
+            scheme = hints.colorScheme()
+            if scheme == Qt.ColorScheme.Light:
+                return True
+            if scheme == Qt.ColorScheme.Dark:
+                return False
+    except Exception:
+        pass
+    if sys.platform.startswith("win"):
+        try:
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                                r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize") as k:
+                val, _ = winreg.QueryValueEx(k, "AppsUseLightTheme")
+                return bool(val)
+        except OSError:
+            return None
+    return None
+
+
+def resolve_theme(choice: str) -> str:
+    """choice: dark / light / system。跟隨系統但無法判斷時用深色。"""
+    if choice in ("dark", "light"):
+        return choice
+    light = system_prefers_light()
+    return "light" if light else "dark"
+
 
 FONT_FILES = [
     "/usr/share/fonts/truetype/sand-box/google/Inter/Inter-VariableFont_opsz,wght.ttf",
@@ -75,7 +170,27 @@ def mono_font(size: int = 13) -> QFont:
     return f
 
 
+def _arrow_path() -> str:
+    """依目前外觀產生下拉箭頭小圖，放在暫存資料夾（不動程式資料夾）。"""
+    import tempfile
+    from PySide6.QtCore import QPointF
+    from PySide6.QtGui import QColor, QImage, QPainter, QPolygonF
+    path = os.path.join(tempfile.gettempdir(), f"f2md_arrow_{_current}.png")
+    if not os.path.isfile(path):
+        img = QImage(20, 12, QImage.Format.Format_ARGB32)
+        img.fill(QColor(0, 0, 0, 0))
+        p = QPainter(img)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(QColor(0, 0, 0, 0))
+        p.setBrush(QColor(C["text_body"]))
+        p.drawPolygon(QPolygonF([QPointF(1, 1), QPointF(19, 1), QPointF(10, 11)]))
+        p.end()
+        img.save(path, "PNG")
+    return path.replace(chr(92), "/")
+
+
 def qss() -> str:
+    arrow = _arrow_path()
     fam = ", ".join(f'"{f}"' for f in font_families())
     mono = ", ".join(f'"{f}"' for f in mono_families())
     c = C
@@ -101,12 +216,12 @@ def qss() -> str:
         border: 1px solid {c["border"]}; border-radius: 6px;
         padding: 6px 14px; min-height: 20px; font-weight: 500;
     }}
-    QPushButton:hover {{ background-color: #3B414C; border-color: #4A5160; }}
-    QPushButton:disabled {{ color: #6B7382; border-color: {c["border"]}; background-color: {c["surface"]}; }}
+    QPushButton:hover {{ background-color: {c["btn_hover"]}; border-color: {c["btn_hover_border"]}; }}
+    QPushButton:disabled {{ color: {c["disabled"]}; border-color: {c["border"]}; background-color: {c["surface"]}; }}
     QPushButton[kind="primary"] {{ background-color: {c["primary"]}; border-color: {c["primary"]}; color: #ffffff; font-weight: 600; }}
     QPushButton[kind="primary"]:hover {{ background-color: {c["primary_hover"]}; }}
     QPushButton[kind="primary"]:pressed {{ background-color: {c["primary_pressed"]}; }}
-    QPushButton[kind="primary"]:disabled {{ background-color: #2E4468; border-color: #2E4468; color: #9FB3D1; }}
+    QPushButton[kind="primary"]:disabled {{ background-color: {c["primary_disabled"]}; border-color: {c["primary_disabled"]}; color: {c["primary_disabled_text"]}; }}
     QPushButton[kind="small"] {{ padding: 3px 10px; border-radius: 5px; font-size: 12px; }}
     QPushButton[seg="true"] {{
         background: transparent; border: 1px solid transparent; border-radius: 4px;
@@ -114,12 +229,12 @@ def qss() -> str:
     }}
     QPushButton[seg="true"]:hover {{ background-color: {c["hover"]}; color: {c["text"]}; }}
     QPushButton[seg="true"]:checked {{ background-color: {c["primary"]}; border-color: {c["primary"]}; color: #ffffff; font-weight: 600; }}
-    QPushButton[seg="true"]:disabled {{ color: #6B7382; background: transparent; }}
+    QPushButton[seg="true"]:disabled {{ color: {c["disabled"]}; background: transparent; }}
     QPushButton#Crumb {{ background: transparent; border: none; color: {c["text_body"]}; padding: 2px 6px; }}
     QPushButton#Crumb:hover {{ color: {c["text"]}; background-color: {c["hover"]}; }}
     QPushButton#Crumb:disabled {{ color: {c["text"]}; background: transparent; font-weight: 600; }}
-    QLineEdit, QSpinBox, QListWidget {{
-        background-color: {c["hover"]}; color: {c["text"]};
+    QLineEdit, QSpinBox, QComboBox, QListWidget {{
+        background-color: {c["input"]}; color: {c["text"]};
         border: 1px solid {c["border"]}; border-radius: 6px; padding: 4px 8px;
         selection-background-color: {c["sel_bg"]};
     }}
@@ -136,7 +251,7 @@ def qss() -> str:
         selection-background-color: {c["sel_bg"]};
     }}
     QCheckBox {{ spacing: 8px; color: {c["text_body"]}; }}
-    QCheckBox:disabled {{ color: #6B7382; }}
+    QCheckBox:disabled {{ color: {c["disabled"]}; }}
     QCheckBox::indicator {{ width: 15px; height: 15px; border: 1px solid {c["border"]}; border-radius: 4px; background: {c["hover"]}; }}
     QCheckBox::indicator:checked {{ background: {c["primary"]}; border-color: {c["primary"]}; }}
     QTabWidget::pane {{ border: none; background: transparent; top: -1px; }}
@@ -148,14 +263,17 @@ def qss() -> str:
     QTabBar::tab:selected {{ color: {c["text"]}; border-bottom: 2px solid {c["primary"]}; font-weight: 600; }}
     QGraphicsView {{ background-color: {c["surface"]}; border: 1px solid {c["border"]}; border-radius: 8px; }}
     QScrollBar:vertical {{ background: transparent; width: 10px; margin: 2px; }}
-    QScrollBar::handle:vertical {{ background: #4A5160; border-radius: 4px; min-height: 30px; }}
+    QScrollBar::handle:vertical {{ background: {c["scroll"]}; border-radius: 4px; min-height: 30px; }}
     QScrollBar:horizontal {{ background: transparent; height: 10px; margin: 2px; }}
-    QScrollBar::handle:horizontal {{ background: #4A5160; border-radius: 4px; min-width: 30px; }}
+    QScrollBar::handle:horizontal {{ background: {c["scroll"]}; border-radius: 4px; min-width: 30px; }}
     QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; }}
     QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
     QToolTip {{ background-color: {c["sidebar"]}; color: {c["text"]}; border: 1px solid {c["border"]}; padding: 4px 6px; }}
-    QComboBox {{ background-color: {c["hover"]}; border: 1px solid {c["border"]}; border-radius: 6px; padding: 3px 8px; min-height: 22px; }}
-    QComboBox QAbstractItemView {{ background-color: {c["surface"]}; selection-background-color: {c["sel_bg"]}; }}
+    QComboBox {{ background-color: {c["input"]}; border: 1px solid {c["border"]}; border-radius: 6px; padding: 3px 26px 3px 8px; min-height: 22px; }}
+    QComboBox::drop-down {{ subcontrol-origin: padding; subcontrol-position: center right; width: 22px; border: none; }}
+    QComboBox::down-arrow {{ image: url("{arrow}"); width: 10px; height: 6px; margin-right: 8px; }}
+    QComboBox QAbstractItemView {{ background-color: {c["surface"]}; color: {c["text"]}; selection-background-color: {c["sel_bg"]}; selection-color: {c["text"]}; border: 1px solid {c["border"]}; }}
+    QComboBox:disabled {{ color: {c["disabled"]}; }}
     QMenu {{ background-color: {c["surface"]}; border: 1px solid {c["border"]}; }}
     QMenu::item:selected {{ background-color: {c["sel_bg"]}; }}
     """

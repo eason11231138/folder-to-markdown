@@ -12,7 +12,7 @@ import threading
 from dataclasses import dataclass, field
 from typing import Callable, Iterable, Optional
 
-VERSION = "1.0"
+VERSION = "1.1"
 
 DEFAULT_CONFIG = {
     "mode": "folders",            # "folders" = 只列資料夾；"all" = 資料夾＋檔案
@@ -24,7 +24,14 @@ DEFAULT_CONFIG = {
     "mermaid_max_nodes": 150,
     "image_view": "tree",         # 圖像分頁："tree" 樹狀圖；"treemap" 方塊圖
     "window": [1280, 800],
+    "language": "system",        # system / zh-TW / zh-CN / en / ja / es
+    "theme": "system",           # dark / light / system
+    "export_bg": "current",      # current / dark / light / transparent
 }
+
+LANGUAGES = ("system", "zh-TW", "zh-CN", "en", "ja", "es")
+THEMES = ("dark", "light", "system")
+EXPORT_BGS = ("current", "dark", "light", "transparent")
 
 MODE_FOLDERS = "folders"
 MODE_ALL = "all"
@@ -57,6 +64,12 @@ def load_config(path: str) -> dict:
         cfg["mermaid_style"] = "graph"
     if cfg["image_view"] not in ("tree", "treemap"):
         cfg["image_view"] = "tree"
+    if cfg["language"] not in LANGUAGES:
+        cfg["language"] = "system"
+    if cfg["theme"] not in THEMES:
+        cfg["theme"] = "system"
+    if cfg["export_bg"] not in EXPORT_BGS:
+        cfg["export_bg"] = "current"
     return cfg
 
 
@@ -285,25 +298,41 @@ def human_size(n: int) -> str:
 
 
 # ---------------------------------------------------------------- markdown
-def _label(v: ViewNode, opt: Options, root: bool = False) -> str:
+DEFAULT_LABELS = {
+    "unreadable": "[無法讀取]",
+    "mermaid_truncated": "> Mermaid 圖僅顯示前 {shown} 個節點（共 {total} 個）。",
+    "md_suffix": "結構",
+    "files_group": "檔案 ×{n}",
+}
+
+
+def _labels(labels: Optional[dict]) -> dict:
+    d = dict(DEFAULT_LABELS)
+    if labels:
+        d.update({k: v for k, v in labels.items() if k in DEFAULT_LABELS})
+    return d
+
+
+def _label(v: ViewNode, opt: Options, root: bool = False, labels: Optional[dict] = None) -> str:
+    lab = _labels(labels)
     s = v.name + ("/" if v.is_dir else "")
     if v.is_dir and v.is_link:
         s += " →"
     if opt.mode == MODE_ALL and opt.show_size and not root:
         s += f"  ({human_size(v.size)})"
     if v.unreadable:
-        s += "  [無法讀取]"
+        s += "  " + lab["unreadable"]
     return s
 
 
-def render_tree_text(view: ViewNode, opt: Options) -> str:
-    lines = [_label(view, opt, root=True)]
+def render_tree_text(view: ViewNode, opt: Options, labels: Optional[dict] = None) -> str:
+    lines = [_label(view, opt, root=True, labels=labels)]
 
     def rec(v: ViewNode, prefix: str):
         n = len(v.children)
         for i, c in enumerate(v.children):
             last = i == n - 1
-            lines.append(prefix + ("└── " if last else "├── ") + _label(c, opt))
+            lines.append(prefix + ("└── " if last else "├── ") + _label(c, opt, labels=labels))
             if c.children:
                 rec(c, prefix + ("    " if last else "│   "))
 
@@ -311,16 +340,16 @@ def render_tree_text(view: ViewNode, opt: Options) -> str:
     return "\n".join(lines)
 
 
-def render_markdown(view: ViewNode, opt: Options) -> str:
-    body = render_tree_text(view, opt).replace("```", "'''")
+def render_markdown(view: ViewNode, opt: Options, labels: Optional[dict] = None) -> str:
+    body = render_tree_text(view, opt, labels).replace("```", "'''")
     out = f"# {view.name}\n\n```text\n{body}\n```\n"
     if opt.mermaid:
-        out += "\n" + render_mermaid(view, opt) + "\n"
+        out += "\n" + render_mermaid(view, opt, labels) + "\n"
     return out
 
 
-def default_md_name(folder_name: str) -> str:
-    return f"{folder_name}_結構.md"
+def default_md_name(folder_name: str, suffix: Optional[str] = None) -> str:
+    return f"{folder_name}_{suffix or DEFAULT_LABELS['md_suffix']}.md"
 
 
 # ---------------------------------------------------------------- mermaid
@@ -337,7 +366,7 @@ def _mm_mindmap_escape(text: str) -> str:
     return "".join(table.get(ch, ch) for ch in text).strip() or "_"
 
 
-def render_mermaid(view: ViewNode, opt: Options) -> str:
+def render_mermaid(view: ViewNode, opt: Options, labels: Optional[dict] = None) -> str:
     limit = max(1, int(opt.mermaid_max_nodes or 150))
     total = count_nodes(view)
     shown = [0]
@@ -392,7 +421,7 @@ def render_mermaid(view: ViewNode, opt: Options) -> str:
     lines.append("```")
     out = "\n".join(lines)
     if truncated[0]:
-        out += f"\n\n> Mermaid 圖僅顯示前 {shown[0]} 個節點（共 {total} 個）。"
+        out += "\n\n" + _labels(labels)["mermaid_truncated"].format(shown=shown[0], total=total)
     return out
 
 
@@ -476,23 +505,23 @@ class Tile:
     depth: int                    # 1 = 目前資料夾的直接子項目
 
 
-def treemap_children(folder: ViewNode, opt: Options) -> list:
+def treemap_children(folder: ViewNode, opt: Options, files_label: Optional[str] = None) -> list:
     """方塊圖用的子項目：資料夾＋檔案（「只列資料夾」模式時，直接檔案合併成一個「檔案」方塊）。"""
     kids = [c for c in folder.children if c.size > 0]
     if opt.mode != MODE_ALL and folder.hidden_files and folder.hidden_files_size > 0:
-        kids.append(ViewNode(name=f"檔案 ×{folder.hidden_files}", path=folder.path, is_dir=False,
+        kids.append(ViewNode(name=(files_label or DEFAULT_LABELS["files_group"]).format(n=folder.hidden_files), path=folder.path, is_dir=False,
                              size=folder.hidden_files_size))
     kids.sort(key=lambda c: (-c.size, c.name.casefold()))
     return kids
 
 
 def treemap_layout(folder: ViewNode, rect: Rect, opt: Options, levels: int = 2,
-                   header: float = 18.0, pad: float = 3.0) -> list:
+                   header: float = 18.0, pad: float = 3.0, files_label: Optional[str] = None) -> list:
     """巢狀方塊圖：資料夾方塊上方留 header 高度寫名稱，內部再放子項目。"""
     tiles: list = []
 
     def place(f: ViewNode, r: Rect, level: int):
-        kids = treemap_children(f, opt)
+        kids = treemap_children(f, opt, files_label)
         if not kids:
             return
         rects = squarify([k.size for k in kids], r)

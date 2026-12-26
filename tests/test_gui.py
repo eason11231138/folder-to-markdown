@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+import json
 import os
 import sys
 import threading
@@ -15,7 +16,8 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 import tree_core as tc  # noqa: E402
 from gui import theme  # noqa: E402
-from gui.main_window import EMPTY_HINT, MainWindow  # noqa: E402
+from gui.i18n import tr
+from gui.main_window import MainWindow  # noqa: E402
 
 
 @pytest.fixture(scope="session")
@@ -49,7 +51,9 @@ def project(tmp_path):
 
 @pytest.fixture
 def win(qapp, tmp_path):
-    w = MainWindow(str(tmp_path / "config.json"))
+    cfg = tmp_path / "config.json"
+    cfg.write_text(json.dumps({"language": "zh-TW", "theme": "dark"}), encoding="utf-8")
+    w = MainWindow(str(cfg))
     w.resize(1280, 800)
     w.show()
     qapp.processEvents()
@@ -64,7 +68,7 @@ def loaded(w):
 
 def test_empty_state(win):
     assert win.stack.currentIndex() == 0
-    assert win.empty_label.text() == EMPTY_HINT
+    assert win.empty_label.text() == tr("empty_hint")
     assert win.mode_btns[0].isChecked()  # 預設只列資料夾
 
 
@@ -209,6 +213,8 @@ def test_cancel_scan(qapp, win, project, monkeypatch):
 
 def test_settings_saved(qapp, tmp_path, project):
     cfg = str(tmp_path / "config.json")
+    with open(cfg, "w", encoding="utf-8") as fh:
+        json.dump({"language": "zh-TW", "theme": "dark"}, fh)
     w = MainWindow(cfg)
     w.mode_btns[1].click()
     w.depth_spin.setValue(5)

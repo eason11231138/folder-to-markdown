@@ -5,12 +5,40 @@ from __future__ import annotations
 from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFontMetricsF, QImage, QPainter, QPainterPath, QPen
 from PySide6.QtSvg import QSvgGenerator
-from PySide6.QtWidgets import (QGraphicsItem, QGraphicsPathItem, QGraphicsScene,
+from PySide6.QtWidgets import (QGraphicsItem, QGraphicsPathItem, QGraphicsScene, QWidget as _QW,
                                QGraphicsView, QStyleOptionGraphicsItem, QWidget)
 
 import tree_core
 from gui import theme
+from gui.i18n import tr
 from gui.theme import C
+
+
+def export_background(choice: str):
+    """依「匯出圖片背景」設定回傳 (背景色或 None=透明, 繪圖用的主題名稱)。
+
+    背景選深色／淺色時，圖本身也改用該主題的顏色，避免深色節點畫在深色底上。
+    """
+    cur = theme.current_theme()
+    if choice == "transparent":
+        return None, cur
+    if choice in ("dark", "light"):
+        return theme.palette(choice)["surface"], choice
+    return C["surface"], cur
+
+
+class _ExportTheme:
+    """匯出期間暫時切換繪圖主題，結束後還原。"""
+
+    def __init__(self, name):
+        self.name = name
+        self.prev = theme.current_theme()
+
+    def __enter__(self):
+        theme.set_theme(self.name)
+
+    def __exit__(self, *a):
+        theme.set_theme(self.prev)
 
 FOLDER_H = 26
 FILE_H = 22
@@ -85,7 +113,8 @@ class TreeNodeItem(QGraphicsItem):
             self.setCursor(Qt.CursorShape.PointingHandCursor)
         tip = view_node.path
         if view_node.is_dir and view_node.src is not None:
-            tip += f"\n{tree_core.human_size(view_node.size)}・{view_node.src.dir_count} 個資料夾・{view_node.src.file_count} 個檔案"
+            tip += "\n" + tr("tip_counts", size=tree_core.human_size(view_node.size),
+                             dirs=view_node.src.dir_count, files=view_node.src.file_count)
         elif not view_node.is_dir:
             tip += f"\n{tree_core.human_size(view_node.size)}"
         self.setToolTip(tip)
@@ -244,7 +273,7 @@ class TreeDiagramView(_ZoomPanView):
             x += col_w[d] + COL_GAP
 
         # 2) 畫連線與節點
-        pen = QPen(QColor("#4A5160"), 1.4)
+        pen = QPen(QColor(C["link"]), 1.4)
 
         def draw(v):
             depth, y = positions[id(v)]
@@ -281,34 +310,39 @@ class TreeDiagramView(_ZoomPanView):
     def _target_rect(self) -> QRectF:
         return self._scene.itemsBoundingRect().adjusted(-24, -24, 24, 24)
 
-    def export_png(self, path: str, scale: float = 2.0) -> bool:
+    def export_png(self, path: str, scale: float = 2.0, bg: str = "current") -> bool:
         r = self._target_rect()
         if r.isEmpty():
             return False
+        color, tname = export_background(bg)
         w, h = int(r.width() * scale) + 1, int(r.height() * scale) + 1
         if w * h > 80_000_000:  # 圖太大時降低倍率，避免記憶體不足
             scale = max(0.5, (80_000_000 / (r.width() * r.height())) ** 0.5)
             w, h = int(r.width() * scale) + 1, int(r.height() * scale) + 1
         img = QImage(w, h, QImage.Format.Format_ARGB32)
-        img.fill(QColor(C["surface"]))
+        img.fill(QColor(color) if color else QColor(0, 0, 0, 0))
         p = QPainter(img)
         p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.TextAntialiasing)
-        self._scene.render(p, QRectF(0, 0, w, h), r)
+        with _ExportTheme(tname):
+            self._scene.render(p, QRectF(0, 0, w, h), r)
         p.end()
         return img.save(path, "PNG")
 
-    def export_svg(self, path: str) -> bool:
+    def export_svg(self, path: str, bg: str = "current") -> bool:
         r = self._target_rect()
         if r.isEmpty():
             return False
+        color, tname = export_background(bg)
         gen = QSvgGenerator()
         gen.setFileName(path)
         gen.setSize(r.size().toSize())
         gen.setViewBox(QRectF(0, 0, r.width(), r.height()))
         gen.setTitle("folder-to-markdown")
         p = QPainter(gen)
-        p.fillRect(QRectF(0, 0, r.width(), r.height()), QColor(C["surface"]))
-        self._scene.render(p, QRectF(0, 0, r.width(), r.height()), r)
+        if color:
+            p.fillRect(QRectF(0, 0, r.width(), r.height()), QColor(color))
+        with _ExportTheme(tname):
+            self._scene.render(p, QRectF(0, 0, r.width(), r.height()), r)
         p.end()
         return True
 
@@ -327,6 +361,7 @@ class TreemapView(QWidget):
         self.tiles: list = []
         self.hover = None
         self._levels = 2
+        self.export_bg_color = ""   # 匯出時暫時指定的背景色；"" = 跟隨外觀，None = 透明
 
     def set_tree(self, view_root, opt, keep_zoom=False):
         old = [n.path for n in self.stack] if keep_zoom else []
@@ -362,20 +397,25 @@ class TreemapView(QWidget):
     def paintEvent(self, e):
         p = QPainter(self)
         p.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.TextAntialiasing)
-        p.fillRect(self.rect(), QColor(C["surface"]))
-        p.setPen(QPen(QColor(C["border"]), 1))
-        p.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 8, 8)
+        exporting = self.export_bg_color != ""
+        if not exporting:
+            p.fillRect(self.rect(), QColor(C["surface"]))
+        elif self.export_bg_color:
+            p.fillRect(self.rect(), QColor(self.export_bg_color))
+        if not exporting or self.export_bg_color:
+            p.setPen(QPen(QColor(C["border"]), 1))
+            p.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5), 8, 8)
         self.tiles = []
         cur = self.current
         if cur is None:
             return
         a = self._area()
         self.tiles = tree_core.treemap_layout(cur, tree_core.Rect(a.x(), a.y(), a.width(), a.height()),
-                                              self.opt, levels=self._levels)
+                                              self.opt, levels=self._levels, files_label=tr("files_group"))
         if not self.tiles:
             p.setPen(QColor(C["text_muted"]))
             p.setFont(theme.ui_font(14))
-            p.drawText(a, Qt.AlignmentFlag.AlignCenter, "此資料夾沒有可計算大小的內容")
+            p.drawText(a, Qt.AlignmentFlag.AlignCenter, tr("treemap_empty"))
             return
         for t in self.tiles:
             self._paint_tile(p, t)
@@ -401,7 +441,7 @@ class TreemapView(QWidget):
         p.setFont(theme.ui_font(12, 600 if t.node.is_dir else 400))
         fm = QFontMetricsF(p.font())
         name = t.node.name + ("/" if t.node.is_dir else "")
-        p.setPen(QColor(C["text"] if t.node.is_dir else C["text_body"]))
+        p.setPen(QColor(theme.TILE_TEXT if t.node.is_dir else theme.TILE_TEXT_BODY))
         if has_children:
             p.drawText(QRectF(r.x() + 6, r.y() + 1, r.width() - 12, 17), Qt.AlignmentFlag.AlignVCenter,
                        _elide(fm, name, r.width() - 12))
@@ -409,7 +449,7 @@ class TreemapView(QWidget):
             label = name
             if r.height() >= 34:
                 p.drawText(QRectF(r.x() + 6, r.y() + 4, r.width() - 12, 16), Qt.AlignmentFlag.AlignLeft, _elide(fm, label, r.width() - 12))
-                p.setPen(QColor(C["text_muted"]))
+                p.setPen(QColor(theme.TILE_TEXT_MUTED))
                 p.setFont(theme.ui_font(11))
                 p.drawText(QRectF(r.x() + 6, r.y() + 20, r.width() - 12, 14), Qt.AlignmentFlag.AlignLeft,
                            tree_core.human_size(t.node.size))
@@ -432,7 +472,7 @@ class TreemapView(QWidget):
             n = t.node
             extra = ""
             if n.is_dir and n.src is not None:
-                extra = f"・{n.src.file_count} 個檔案"
+                extra = tr("tip_files", n=n.src.file_count)
             self.setToolTip(f"{n.path}\n{tree_core.human_size(n.size)}{extra}")
             if n.is_dir and n.children:
                 self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -457,16 +497,22 @@ class TreemapView(QWidget):
                 self.zoom_changed.emit()
         super().mousePressEvent(e)
 
-    def export_png(self, path: str, scale: float = 2.0) -> bool:
+    def export_png(self, path: str, scale: float = 2.0, bg: str = "current") -> bool:
         if self.current is None:
             return False
+        color, tname = export_background(bg)
         img = QImage(int(self.width() * scale), int(self.height() * scale), QImage.Format.Format_ARGB32)
-        img.fill(QColor(C["surface"]))
+        img.fill(QColor(color) if color else QColor(0, 0, 0, 0))
         p = QPainter(img)
         p.scale(scale, scale)
         old = self.hover
         self.hover = None
-        self.render(p, QPoint(0, 0))
+        prev_bg = self.export_bg_color
+        self.export_bg_color = color
+        flags = _QW.RenderFlag.DrawChildren  # 不畫元件本身的預設底色，背景由上面決定
+        with _ExportTheme(tname):
+            self.render(p, QPoint(0, 0), renderFlags=flags)
+        self.export_bg_color = prev_bg
         self.hover = old
         p.end()
         return img.save(path, "PNG")
