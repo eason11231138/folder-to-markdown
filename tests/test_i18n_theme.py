@@ -124,7 +124,7 @@ def test_language_switch_live(qapp, tmp_path, project):
         assert w.mode_btns[0].text() == mode
         assert w.copy_btn.text() == copy
         assert w.tabs.tabText(1) == tab
-        assert w.windowTitle().endswith("v1.1")
+        assert w.windowTitle().endswith("v1.2")
         assert i18n.NATIVE_NAMES[lang] in w.windowTitle() or True
         assert w.status.text().startswith(tr("scan_done", summary="").rstrip())
         assert "landscape-studio" in w.markdown_text()

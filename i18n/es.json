@@ -74,5 +74,11 @@
   "tip_counts": "{size} · {dirs} carpetas · {files} archivos",
   "tip_files": " · {n} archivos",
   "treemap_empty": "Esta carpeta no tiene contenido con un tamaño medible",
-  "sep": " · "
+  "sep": " · ",
+  "palette": "Paleta de colores",
+  "palette_iron": "Azul hierro",
+  "palette_forest": "Bosque",
+  "palette_sunset": "Atardecer",
+  "palette_morandi": "Morandi",
+  "palette_distinct": "Distintiva"
 }

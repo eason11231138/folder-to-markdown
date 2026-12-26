@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QCheckBox, QComb
                                QVBoxLayout, QWidget)
 
 import tree_core
-from gui import theme
+from gui import palettes, theme
 from gui.i18n import LANGUAGES, NATIVE_NAMES, resolve, set_language, tr
 from gui.views import TreeDiagramView, TreemapView
 
@@ -258,6 +258,16 @@ class MainWindow(QMainWindow):
         self.theme_combo.currentIndexChanged.connect(self._theme_changed)
         col_a.addWidget(self.theme_combo)
         row2.addLayout(col_a, 1)
+        col_p = QVBoxLayout()
+        col_p.setSpacing(4)
+        self.sec_palette = self._section("")
+        col_p.addWidget(self.sec_palette)
+        self.palette_combo = QComboBox()
+        for code in palettes.PALETTE_IDS:
+            self.palette_combo.addItem("", code)
+        self.palette_combo.currentIndexChanged.connect(self._palette_changed)
+        col_p.addWidget(self.palette_combo)
+        row2.addLayout(col_p, 1)
         sl.addLayout(row2)
         self.sec_export_bg = self._section("")
         sl.addWidget(self.sec_export_bg)
@@ -407,6 +417,9 @@ class MainWindow(QMainWindow):
         self.sec_appearance.setText(tr("appearance"))
         for i, key in enumerate(("theme_dark", "theme_light", "follow_system")):
             self.theme_combo.setItemText(i, tr(key))
+        self.sec_palette.setText(tr("palette"))
+        for i, code in enumerate(palettes.PALETTE_IDS):
+            self.palette_combo.setItemText(i, tr("palette_" + code))
         self.sec_export_bg.setText(tr("export_bg"))
         for i, key in enumerate(("bg_current", "theme_dark", "theme_light", "bg_transparent")):
             self.bg_combo.setItemText(i, tr(key))
@@ -460,6 +473,13 @@ class MainWindow(QMainWindow):
         self.apply_theme()
         self.save_settings()
 
+    def _palette_changed(self, _i=0):
+        palettes.set_palette(self.palette_combo.currentData() or palettes.DEFAULT_PALETTE)
+        if self.tree_view.view_root is not None:
+            self.tree_view.rebuild(fit=False)
+        self.treemap.update()
+        self.save_settings()
+
     def _export_bg_changed(self, _i=0):
         self.save_settings()
 
@@ -489,13 +509,15 @@ class MainWindow(QMainWindow):
         self.mermaid_check.setChecked(bool(self.cfg["mermaid"]))
         self.mermaid_style.setCurrentIndex(0 if self.cfg["mermaid_style"] == "graph" else 1)
         self.img_btns[0 if self.cfg["image_view"] == "tree" else 1].setChecked(True)
-        for combo, key in ((self.lang_combo, "language"), (self.theme_combo, "theme"), (self.bg_combo, "export_bg")):
+        for combo, key in ((self.lang_combo, "language"), (self.theme_combo, "theme"), (self.bg_combo, "export_bg"),
+                         (self.palette_combo, "palette")):
             combo.blockSignals(True)
             idx = combo.findData(self.cfg.get(key))
             combo.setCurrentIndex(max(0, idx))
             combo.blockSignals(False)
         for w in widgets:
             w.blockSignals(False)
+        palettes.set_palette(self.cfg.get("palette", palettes.DEFAULT_PALETTE))
         self._sync_enabled()
         self._image_view_changed(0 if self.cfg["image_view"] == "tree" else 1, save=False)
 
@@ -522,7 +544,8 @@ class MainWindow(QMainWindow):
                         image_view="treemap" if self.img_btns[1].isChecked() else "tree",
                         language=self.lang_combo.currentData() or "system",
                         theme=self.theme_combo.currentData() or "system",
-                        export_bg=self.bg_combo.currentData() or "current")
+                        export_bg=self.bg_combo.currentData() or "current",
+                        palette=self.palette_combo.currentData() or palettes.DEFAULT_PALETTE)
         tree_core.save_config(self.config_path, self.cfg)
 
     def _options_changed(self):

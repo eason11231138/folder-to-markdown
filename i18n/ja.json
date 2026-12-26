@@ -71,5 +71,11 @@
   "tip_counts": "{size}・フォルダー {dirs} 個・ファイル {files} 個",
   "tip_files": "・ファイル {n} 個",
   "treemap_empty": "このフォルダーにはサイズを計算できる内容がありません",
-  "sep": "・"
+  "sep": "・",
+  "palette": "配色",
+  "palette_iron": "アイアンブルー",
+  "palette_forest": "フォレスト",
+  "palette_sunset": "サンセット",
+  "palette_morandi": "モランディ",
+  "palette_distinct": "カラフル識別"
 }

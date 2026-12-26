@@ -30,7 +30,7 @@ echo.
 if errorlevel 1 (
   echo 安裝未完成，請查看上方訊息。
 ) else (
-  echo 安裝完成。請雙擊「啟動資料夾結構工具.bat」開啟程式。
+  echo 安裝完成。請雙擊「start.bat」開啟程式。
 )
 echo.
 pause

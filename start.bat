@@ -23,9 +23,9 @@ if not errorlevel 1 (
 )
 chcp 65001 >nul
 echo.
-echo 找不到可用的 Python。請先安裝 Python 3.9 以上版本，再雙擊「安裝套件.bat」，
+echo 找不到可用的 Python。請先安裝 Python 3.9 以上版本，再雙擊「install.bat」，
 echo 或把可攜式 Python 放到這個資料夾的 runtime\ 裡。
-echo 若仍無法啟動，請雙擊「除錯啟動.bat」查看錯誤訊息。
+echo 若仍無法啟動，請雙擊「debug.bat」查看錯誤訊息。
 echo.
 pause
 exit /b 1

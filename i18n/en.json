@@ -74,5 +74,11 @@
   "tip_counts": "{size} · {dirs} folders · {files} files",
   "tip_files": " · {n} files",
   "treemap_empty": "This folder has no content with a measurable size",
-  "sep": " · "
+  "sep": " · ",
+  "palette": "Color palette",
+  "palette_iron": "Iron blue",
+  "palette_forest": "Forest",
+  "palette_sunset": "Sunset",
+  "palette_morandi": "Morandi",
+  "palette_distinct": "Distinct"
 }

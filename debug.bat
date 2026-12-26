@@ -2,7 +2,7 @@
 setlocal
 cd /d "%~dp0"
 chcp 65001 >nul
-echo === folder-to-markdown 除錯啟動 ===
+echo === folder-to-markdown debug ===
 if exist "runtime\python.exe" (
   call _runtime_env.bat
   echo 使用 runtime\ 裡的可攜式 Python

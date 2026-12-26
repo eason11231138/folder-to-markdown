@@ -71,5 +71,11 @@
   "tip_counts": "{size}・{dirs} 個資料夾・{files} 個檔案",
   "tip_files": "・{n} 個檔案",
   "treemap_empty": "此資料夾沒有可計算大小的內容",
-  "sep": "・"
+  "sep": "・",
+  "palette": "配色",
+  "palette_iron": "鐵灰藍",
+  "palette_forest": "森林",
+  "palette_sunset": "暖陽",
+  "palette_morandi": "莫蘭迪",
+  "palette_distinct": "多彩高辨識"
 }

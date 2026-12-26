@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (QGraphicsItem, QGraphicsPathItem, QGraphicsScene,
                                QGraphicsView, QStyleOptionGraphicsItem, QWidget)
 
 import tree_core
-from gui import theme
+from gui import palettes, theme
 from gui.i18n import tr
 from gui.theme import C
 
@@ -107,6 +107,8 @@ class TreeNodeItem(QGraphicsItem):
         self.owner = owner
         self.w = w
         self.h = h
+        self.depth = 0            # 0 = 根節點
+        self.top = 0              # 所屬第一層資料夾的序號
         self.setAcceptHoverEvents(True)
         self._hover = False
         if view_node.is_dir and view_node.children:
@@ -126,17 +128,20 @@ class TreeNodeItem(QGraphicsItem):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r = QRectF(0, 0, self.w, self.h)
         collapsed = self.owner.is_collapsed(self.vn)
+        fill = self.owner.node_fill(self.vn, self.depth, self.top)
+        text = palettes.label_color(fill)
         if self.vn.is_dir:
-            p.setPen(QPen(QColor(C["border_accent"] if self._hover else C["border"]), 1))
-            p.setBrush(QColor(C["sel_bg"] if collapsed else C["hover"]))
+            edge = C["border_accent"] if (self._hover or collapsed) else palettes.border_color(fill)
+            p.setPen(QPen(QColor(edge), 2 if collapsed else 1))
+            p.setBrush(QColor(fill))
             p.drawRoundedRect(r, 6, 6)
-            p.setPen(QColor(C["text"]))
+            p.setPen(QColor(text))
             p.setFont(theme.ui_font(13, 600 if self.owner.is_root(self.vn) else 500))
         else:
-            p.setPen(QPen(QColor(C["border"]), 1))
-            p.setBrush(QColor(C["surface"]))
+            p.setPen(QPen(QColor(C["border_accent"] if self._hover else palettes.border_color(fill)), 1))
+            p.setBrush(QColor(fill))
             p.drawRoundedRect(r, self.h / 2, self.h / 2)
-            p.setPen(QColor(C["text_body"]))
+            p.setPen(QColor(text))
             p.setFont(theme.ui_font(12))
         fm = QFontMetricsF(p.font())
         text_w = self.w - 2 * PAD_X
@@ -146,7 +151,7 @@ class TreeNodeItem(QGraphicsItem):
             bw = fm.horizontalAdvance(badge)
             p.drawText(QRectF(PAD_X, 0, text_w - bw, self.h), Qt.AlignmentFlag.AlignVCenter,
                        _elide(fm, label, text_w - bw))
-            p.setPen(QColor(C["text_muted"]))
+            p.setPen(QColor(palettes.mix(text, fill, 0.25)))
             p.drawText(QRectF(PAD_X, 0, text_w, self.h), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignRight, badge)
         else:
             p.drawText(QRectF(PAD_X, 0, text_w, self.h), Qt.AlignmentFlag.AlignVCenter, _elide(fm, label, text_w))
@@ -221,6 +226,14 @@ class TreeDiagramView(_ZoomPanView):
         self.collapsed = s
         self.rebuild(fit=True)
 
+    def node_fill(self, vn, depth: int, top: int) -> str:
+        """節點底色：資料夾依配色與層級（根節點＝第 1 層），檔案用配色衍生的中性色。"""
+        if not vn.is_dir:
+            return palettes.file_fill()
+        if depth == 0 and palettes.current_palette() == "distinct":
+            return palettes.root_fill()   # 根節點不屬於任何第一層資料夾，用中性色
+        return palettes.folder_fill(depth + 1, top)
+
     def _label_width(self, vn) -> float:
         if vn.is_dir:
             f = theme.ui_font(13, 600 if vn is self.view_root else 500)
@@ -274,12 +287,23 @@ class TreeDiagramView(_ZoomPanView):
 
         # 2) 畫連線與節點
         pen = QPen(QColor(C["link"]), 1.4)
+        # 第一層子項目的序號往下傳，供「多彩高辨識」「莫蘭迪」決定色相
+        tops: dict = {}
+
+        def mark(v, top):
+            tops[id(v)] = top
+            for c in v.children:
+                mark(c, top)
+        for i, c in enumerate(self.view_root.children):
+            mark(c, i)
 
         def draw(v):
             depth, y = positions[id(v)]
             w = self._label_width(v)
             h = FOLDER_H if v.is_dir else FILE_H
             item = TreeNodeItem(v, self, w, h)
+            item.depth = depth
+            item.top = tops.get(id(v), 0)
             item.setPos(col_x[depth], y)
             self._scene.addItem(item)
             self.node_count += 1
@@ -426,9 +450,9 @@ class TreemapView(QWidget):
         if r.width() <= 0 or r.height() <= 0:
             return
         if t.node.is_dir:
-            col = QColor(theme.TILE_COLORS[min(t.depth - 1, len(theme.TILE_COLORS) - 1)])
+            col = QColor(palettes.folder_fill(self._abs_level(t), self._top_index(t)))
         else:
-            col = QColor(theme.FILE_TILE)
+            col = QColor(palettes.file_fill())
         if t is self.hover:
             col = col.lighter(118)
         p.setPen(QPen(QColor(C["canvas"]), 1))
@@ -441,7 +465,8 @@ class TreemapView(QWidget):
         p.setFont(theme.ui_font(12, 600 if t.node.is_dir else 400))
         fm = QFontMetricsF(p.font())
         name = t.node.name + ("/" if t.node.is_dir else "")
-        p.setPen(QColor(theme.TILE_TEXT if t.node.is_dir else theme.TILE_TEXT_BODY))
+        text = palettes.label_color(col.name())
+        p.setPen(QColor(text))
         if has_children:
             p.drawText(QRectF(r.x() + 6, r.y() + 1, r.width() - 12, 17), Qt.AlignmentFlag.AlignVCenter,
                        _elide(fm, name, r.width() - 12))
@@ -449,12 +474,35 @@ class TreemapView(QWidget):
             label = name
             if r.height() >= 34:
                 p.drawText(QRectF(r.x() + 6, r.y() + 4, r.width() - 12, 16), Qt.AlignmentFlag.AlignLeft, _elide(fm, label, r.width() - 12))
-                p.setPen(QColor(theme.TILE_TEXT_MUTED))
+                p.setPen(QColor(palettes.mix(text, col.name(), 0.18)))
                 p.setFont(theme.ui_font(11))
                 p.drawText(QRectF(r.x() + 6, r.y() + 20, r.width() - 12, 14), Qt.AlignmentFlag.AlignLeft,
                            tree_core.human_size(t.node.size))
             else:
                 p.drawText(r.adjusted(6, 0, -6, 0), Qt.AlignmentFlag.AlignVCenter, _elide(fm, label, r.width() - 12))
+
+    def _abs_level(self, t) -> int:
+        """從掃描根目錄算起的層級（1 = 第一層），放大檢視時層級顏色不變。"""
+        if self.root is None:
+            return t.depth
+        return t.depth + len(self.stack) - 1
+
+    def _top_index(self, t) -> int:
+        """方塊所屬第一層資料夾的序號（第一層本身就是自己）。"""
+        if self.root is None:
+            return 0
+        anchor = self.stack[1] if len(self.stack) > 1 else t.node
+        kids = self.root.children
+        for i, c in enumerate(kids):
+            if c is anchor:
+                return i
+        # 合併的「檔案」方塊與父資料夾同路徑；節點重建時改用路徑比對
+        seps = ("/", chr(92))
+        for i, c in enumerate(kids):
+            base = c.path.rstrip("/" + chr(92))
+            if anchor.path == c.path or any(anchor.path.startswith(base + sp) for sp in seps):
+                return i
+        return 0
 
     def _tile_at(self, pos):
         hit = None

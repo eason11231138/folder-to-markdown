@@ -12,7 +12,7 @@ import threading
 from dataclasses import dataclass, field
 from typing import Callable, Iterable, Optional
 
-VERSION = "1.1"
+VERSION = "1.2"
 
 DEFAULT_CONFIG = {
     "mode": "folders",            # "folders" = 只列資料夾；"all" = 資料夾＋檔案
@@ -27,11 +27,13 @@ DEFAULT_CONFIG = {
     "language": "system",        # system / zh-TW / zh-CN / en / ja / es
     "theme": "system",           # dark / light / system
     "export_bg": "current",      # current / dark / light / transparent
+    "palette": "iron",           # 圖像配色：iron / forest / sunset / morandi / distinct
 }
 
 LANGUAGES = ("system", "zh-TW", "zh-CN", "en", "ja", "es")
 THEMES = ("dark", "light", "system")
 EXPORT_BGS = ("current", "dark", "light", "transparent")
+PALETTES = ("iron", "forest", "sunset", "morandi", "distinct")
 
 MODE_FOLDERS = "folders"
 MODE_ALL = "all"
@@ -70,6 +72,8 @@ def load_config(path: str) -> dict:
         cfg["theme"] = "system"
     if cfg["export_bg"] not in EXPORT_BGS:
         cfg["export_bg"] = "current"
+    if cfg["palette"] not in PALETTES:
+        cfg["palette"] = "iron"
     return cfg
 
 

@@ -22,10 +22,15 @@ Turn a folder's structure into Markdown, and view it as a diagram.
 - **Languages:** 繁體中文, 简体中文, English, 日本語, Español. The default follows the system language; change it under **Language**. Switching applies immediately.
 - **Appearance:** Dark (the original iron gray), Light, or Follow system. Tree diagram and treemap colors follow the theme.
 - **Image export background:** match the current appearance, Dark, Light, or Transparent (PNG and SVG).
+- **Color palette:** one palette for both the tree diagram and the treemap: Iron blue (default), Forest, Sunset, Morandi, or Distinct. Iron blue, Forest, and Sunset shade by level (level 1 is darkest, deeper levels are lighter). Morandi uses muted dusty pink, sage, and blue-grey, one hue per top-level folder. Distinct uses the colorblind-safe Okabe–Ito colors: each top-level folder gets its own color, and its subfolders keep that color, so treemap blocks group visually by top-level folder. Label colors are chosen automatically for readable contrast. The palette is saved and also used for PNG/SVG export.
 
 | Tree diagram (English, dark) | Treemap (Traditional Chinese, light) |
 | --- | --- |
 | ![Tree diagram](docs/06_en_dark_tree.png) | ![Treemap](docs/07_zhTW_light_treemap.png) |
+
+Treemap with the Distinct palette (light appearance):
+
+![Treemap, Distinct palette, light](docs/08_treemap_distinct_light.png)
 
 See [CHANGELOG.md](CHANGELOG.md) for version history.
 
@@ -48,9 +53,9 @@ coastal-park-design/
 
 Requires Python 3.9 or later with PySide6, **or** a portable Python placed in a `runtime\` folder next to `app.py`.
 
-1. If Python is installed on the computer, double-click `安裝套件.bat` once to install PySide6.
-2. Double-click `啟動資料夾結構工具.bat` to start the app.
-3. If the app does not start, double-click `除錯啟動.bat` to see the error message.
+1. If Python is installed on the computer, double-click `install.bat` once to install PySide6.
+2. Double-click `start.bat` to start the app.
+3. If the app does not start, double-click `debug.bat` to see the error message.
 
 From a terminal:
 
@@ -73,12 +78,14 @@ python app.py "C:\path\to\folder"
 | Language | Follow system | 繁體中文, 简体中文, English, 日本語, Español |
 | Appearance | Follow system | Dark, Light, or Follow system |
 | Image export background | Match current appearance | Match current appearance, Dark, Light, or Transparent |
+| Color palette | Iron blue | Iron blue, Forest, Sunset, Morandi, or Distinct (tree diagram and treemap) |
 
 ## Project layout
 
 - `app.py` — entry point
 - `tree_core.py` — scanning, filtering, Markdown/Mermaid rendering, treemap layout (no Qt dependency)
-- `gui/` — PySide6 interface (`main_window.py`, `views.py`, `theme.py`, `i18n.py`)
+- `gui/` — PySide6 interface (`main_window.py`, `views.py`, `theme.py`, `palettes.py`, `i18n.py`)
+- `start.bat`, `install.bat`, `debug.bat` — Windows launchers (`_runtime_env.bat` is a helper used by them)
 - `i18n/` — one translation file per language (`zh_TW.json`, `zh_CN.json`, `en.json`, `ja.json`, `es.json`)
 - `tests/` — pytest tests
 
@@ -93,9 +100,9 @@ QT_QPA_PLATFORM=offscreen pytest -q
 
 **用途**：將資料夾拖曳到視窗中，或按「選擇資料夾」，即可產生資料夾結構的 Markdown 樹狀文字，並可切換到「圖像」分頁查看樹狀圖或方塊圖。程式只讀取資料夾，不會修改其中任何檔案。
 
-**Windows 執行方式**：先雙擊「安裝套件.bat」安裝 PySide6（只需一次），之後雙擊「啟動資料夾結構工具.bat」即可開啟。若資料夾內有 `runtime\` 可攜式 Python，會優先使用它。
+**Windows 執行方式**：先雙擊 `install.bat` 安裝 PySide6（只需一次），之後雙擊 `start.bat` 即可開啟。若無法啟動，可雙擊 `debug.bat` 查看錯誤訊息。若資料夾內有 `runtime\` 可攜式 Python，會優先使用它。
 
-**選項**：顯示模式（只列資料夾／資料夾＋檔案）、顯示檔案大小、最多往下幾層（預設 3，0 表示不限）、排除名稱（支援萬用字元）、附加 Mermaid 圖、語言（繁體中文／简体中文／English／日本語／Español，預設跟隨系統）、外觀（深色／淺色／跟隨系統）、匯出圖片背景（跟隨目前外觀／深色／淺色／透明）。選項會儲存在程式旁的 `config.json`。
+**選項**：顯示模式（只列資料夾／資料夾＋檔案）、顯示檔案大小、最多往下幾層（預設 3，0 表示不限）、排除名稱（支援萬用字元）、附加 Mermaid 圖、語言（繁體中文／简体中文／English／日本語／Español，預設跟隨系統）、外觀（深色／淺色／跟隨系統）、匯出圖片背景（跟隨目前外觀／深色／淺色／透明）、配色（鐵灰藍／森林／暖陽／莫蘭迪／多彩高辨識，樹狀圖與方塊圖共用）。選項會儲存在程式旁的 `config.json`。
 
 **輸出**：「另存 .md」預設檔名為 `<資料夾名稱>_結構.md`（依介面語言，例如英文為 `<資料夾名稱>_structure.md`）；「複製到剪貼簿」可直接貼到其他地方。樹狀圖可匯出 PNG 與 SVG，方塊圖可匯出 PNG。
 
