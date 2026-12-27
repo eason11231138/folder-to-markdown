@@ -174,7 +174,7 @@ pip install pytest
 QT_QPA_PLATFORM=offscreen pytest -q
 ```
 
-## 繁體中文說明
+## 說明
 
 **用途**：將資料夾拖曳到視窗中，或按「選擇資料夾」，即可產生資料夾結構的 Markdown 樹狀文字，並可切換到「圖像」分頁查看樹狀圖或方塊圖。程式只讀取資料夾，不會修改其中任何檔案。
 
